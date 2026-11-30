@@ -278,7 +278,8 @@ export class McpClientAdapter {
   /**
    * Call a tool
    */
-  async callTool(name: string, args: Record<string, unknown>): Promise<unknown> {
+  async callTool(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
+    signal?.throwIfAborted();
     if (!this.client) {
       throw new Error('Not connected to server.');
     }
@@ -290,10 +291,11 @@ export class McpClientAdapter {
           arguments: args,
         },
         undefined,
-        { timeout: MCP_TOOL_CALL_TIMEOUT_MS }
+        { timeout: MCP_TOOL_CALL_TIMEOUT_MS, signal }
       );
       return result;
     } catch (error) {
+      signal?.throwIfAborted();
       console.error(`Error calling tool ${name}:`, error);
       throw error;
     }

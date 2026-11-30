@@ -24,7 +24,7 @@ import { detectChartSpec } from '@/lib/chat/table-chart-detect';
 import type { TableColumn, TableDisplayData } from '@/types';
 import { useTranslations } from '@/lib/i18n/use-translations';
 import { useLocaleStore } from '@/stores/useLocaleStore';
-import { usePinnedTableStore } from '@/stores/usePinnedTableStore';
+import { useChatStore } from '@/stores/useChatStore';
 import {
   copyTableTsv,
   downloadTableCsv,
@@ -61,9 +61,8 @@ export default function DataTableView({
 }: DataTableViewProps) {
   const { t } = useTranslations();
   const locale = useLocaleStore((s) => s.locale);
-  const pin = usePinnedTableStore((s) => s.pin);
-  const unpin = usePinnedTableStore((s) => s.unpin);
-  const pinnedMessageId = usePinnedTableStore((s) => s.messageId);
+  const setPinnedMessage = useChatStore((s) => s.setPinnedMessage);
+  const pinnedMessageId = useChatStore((s) => s.pinnedMessageId);
   const isPinned =
     variant === 'inline' &&
     Boolean(messageId) &&
@@ -177,11 +176,7 @@ export default function DataTableView({
     if (!messageId) {
       return;
     }
-    if (isPinned) {
-      unpin();
-    } else {
-      pin(messageId, data);
-    }
+    setPinnedMessage(isPinned ? null : messageId);
   }
 
   const pinLabel = isPinned ? t('table.unpin') : t('table.pin');
@@ -343,7 +338,8 @@ export default function DataTableView({
               value={filterText}
               onChange={(e) => handleFilterChange(e.target.value)}
               placeholder={t('table.filterPlaceholder')}
-              className="w-full rounded-md border border-gray-600/80 bg-gray-900/70 px-3 py-1.5 text-sm text-gray-100 placeholder:text-gray-500"
+              aria-label={t('table.filterPlaceholder')}
+              className="w-full rounded-md border border-gray-600/80 bg-gray-900/70 px-3 py-1.5 text-sm text-gray-100 placeholder:text-gray-400"
             />
 
             <div className="overflow-x-auto max-w-full min-w-0 rounded-lg border border-gray-600/80 shadow-inner bg-gray-900/60">
@@ -480,18 +476,7 @@ export default function DataTableView({
 
   return (
     <>
-      <div
-        aria-hidden={expanded || undefined}
-        {...(expanded ? { inert: true } : {})}
-        className={expanded ? 'opacity-40 pointer-events-none select-none' : undefined}
-      >
-        {expanded && (
-          <p className="mb-2 text-xs text-emerald-400/80" aria-live="polite">
-            {t('table.expandedHint')}
-          </p>
-        )}
-        {inlineContent}
-      </div>
+      {inlineContent}
       {expanded &&
         typeof document !== 'undefined' &&
         createPortal(

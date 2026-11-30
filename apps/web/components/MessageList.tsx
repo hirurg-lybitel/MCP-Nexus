@@ -1,88 +1,126 @@
 'use client';
 
-import { useRef, useEffect, useMemo } from "react";
-import { Loader } from "lucide-react";
-import MessageItem from "./MessageItem";
-import { CHAT_CONTENT_MAX_WIDTH } from "@/constants";
-import { Message } from "@/types";
-import { shouldStripTablesAfterPresentation } from "@/lib/chat/strip-markdown-tables";
-import { isToolCallPanelMessage, isToolPanelVisible } from "@/lib/chat/tool-ui";
-import { useDeveloperModeStore } from "@/stores/useDeveloperModeStore";
-import { useTranslations } from "@/lib/i18n/use-translations";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ArrowDown, Loader } from 'lucide-react';
+import MessageItem from './MessageItem';
+import { CHAT_CONTENT_MAX_WIDTH } from '@/constants';
+import type { Message } from '@/types';
+import { shouldStripTablesAfterPresentation } from '@/lib/chat/strip-markdown-tables';
+import { isToolCallPanelMessage, isToolPanelVisible } from '@/lib/chat/tool-ui';
+import { useDeveloperModeStore } from '@/stores/useDeveloperModeStore';
+import { useTranslations } from '@/lib/i18n/use-translations';
 
 interface MessageListProps {
+  active: boolean;
+  ready: boolean;
   messages: Message[];
-  loading: boolean;
+  pendingMessage?: Message;
+  children?: ReactNode;
+  onRetry?: (message: Message) => void;
   onSuggestFollowUp?: (text: string) => void;
 }
 
 export default function MessageList({
-  messages,
-  loading,
-  onSuggestFollowUp,
+  active, ready, messages, pendingMessage, children, onRetry, onSuggestFollowUp,
 }: MessageListProps) {
-  const endRef = useRef<HTMLDivElement>(null);
-  const developerMode = useDeveloperModeStore((s) => s.developerMode);
+  const viewport = useRef<HTMLDivElement>(null);
+  const followsBottom = useRef(true);
+  const [unread, setUnread] = useState(false);
+  const developerMode = useDeveloperModeStore((state) => state.developerMode);
   const { t } = useTranslations();
 
-  const visibleMessages = useMemo(
-    () =>
-      messages.filter(
-        (message) =>
-          !isToolCallPanelMessage(message) ||
-          isToolPanelVisible(message.toolName!, developerMode)
-      ),
-    [developerMode, messages]
-  );
+  const visibleMessages = useMemo(() => messages.filter((message) =>
+    !isToolCallPanelMessage(message) || isToolPanelVisible(message.toolName!, developerMode)
+  ), [developerMode, messages]);
 
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [visibleMessages, loading]);
+  useLayoutEffect(() => {
+    const element = viewport.current;
+    if (!active || !ready || !element) return;
+    if (visibleMessages.length === 0) {
+      followsBottom.current = true;
+      setUnread(false);
+    }
+    if (followsBottom.current) element.scrollTop = element.scrollHeight;
+    else setUnread(true);
+  }, [active, ready, visibleMessages, pendingMessage]);
+
+  useLayoutEffect(() => {
+    const element = viewport.current;
+    if (!active || !element) return;
+    const observer = new ResizeObserver(() => {
+      if (followsBottom.current) element.scrollTop = element.scrollHeight;
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [active]);
+
+  function handleScroll(element: HTMLDivElement) {
+    if (!element.clientHeight) return;
+    followsBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight <= 48;
+    if (followsBottom.current) setUnread(false);
+  }
+
+  function goToLatest() {
+    const element = viewport.current;
+    if (!element) return;
+    setUnread(false);
+    element.focus({ preventScroll: true });
+    element.scrollTo({
+      top: element.scrollHeight,
+      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+    });
+  }
 
   return (
-    <div className="flex-1 min-w-0 w-full overflow-y-auto overflow-x-hidden py-6 h-full flex justify-center">
+    <div className="relative min-h-0 min-w-0 flex-1">
       <div
-        className={`w-full ${CHAT_CONTENT_MAX_WIDTH} min-w-0 px-6 space-y-4 mx-auto`}
+        ref={viewport}
+        onScroll={(event) => handleScroll(event.currentTarget)}
+        aria-label={t('chat.transcript')}
+        role="region"
+        tabIndex={0}
+        className="h-full overflow-x-hidden overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-blue-400"
       >
-        {messages.length === 0 && !loading && (
-          <div className="flex items-center justify-center min-h-[12rem] mb-0">
-            <div className="text-center space-y-4">
-              <div className="text-6xl">💬</div>
-              <p className="text-gray-400 text-lg">
-                {t('chat.emptyTitle')}
-              </p>
-              <p className="text-gray-500 text-sm">
-                {t('chat.emptySubtitle')}
-              </p>
+        <div className={'mx-auto w-full ' + CHAT_CONTENT_MAX_WIDTH + ' min-w-0 space-y-4 px-3 py-4 sm:px-6 sm:py-6'}>
+          {children}
+          {ready && messages.length === 0 && (
+            <div className="mx-auto max-w-lg py-8 text-center sm:py-12">
+              <h2 className="text-xl font-semibold text-gray-100">{t('chat.emptyTitle')}</h2>
+              <p className="mt-2 text-sm leading-relaxed text-gray-400">{t('chat.emptySubtitle')}</p>
             </div>
-          </div>
-        )}
+          )}
 
-        {visibleMessages.map((message, idx) => (
-          <MessageItem
-            key={`${message.id}_${idx}`}
-            message={message}
-            stripMarkdownTables={shouldStripTablesAfterPresentation(
-              visibleMessages,
-              idx
+          {visibleMessages.map((message, index) => (
+            <MessageItem
+              key={message.id}
+              message={message}
+              stripMarkdownTables={shouldStripTablesAfterPresentation(visibleMessages, index)}
+              onSuggestFollowUp={onSuggestFollowUp}
+              onRetry={onRetry ? () => onRetry(message) : undefined}
+              retryDisabled={Boolean(pendingMessage)}
+            />
+          ))}
+
+          <div role="status" aria-atomic="true">
+            {pendingMessage && (
+              <div className="flex items-center gap-2 rounded-lg py-2 text-sm text-gray-300">
+                <Loader className="size-4 shrink-0 animate-spin text-blue-400" aria-hidden />
+                {t('chat.thinking')}
+              </div>
             )}
-            onSuggestFollowUp={onSuggestFollowUp}
-          />
-        ))}
-
-        {loading && (
-          <div className="flex gap-3 items-start">
-            <div className="w-8 h-8 rounded-full bg-blue-600 flex items-center justify-center shrink-0">
-              <Loader className="w-4 h-4 animate-spin" />
-            </div>
-            <div className="bg-gray-800 rounded-lg px-4 py-3 max-w-md">
-              <p className="text-gray-300 text-sm">{t('chat.thinking')}</p>
-            </div>
           </div>
-        )}
-
-        <div ref={endRef} />
+        </div>
       </div>
+      {unread && (
+        <button
+          type="button"
+          onClick={goToLatest}
+          className="absolute inset-x-0 bottom-2 mx-auto flex min-h-10 w-fit items-center gap-2 rounded-full border border-blue-400/60 bg-gray-900 px-4 text-sm font-medium text-blue-200 shadow-lg hover:bg-gray-800"
+        >
+          {t('chat.latestAnswer')}
+          <ArrowDown className="size-4" aria-hidden />
+        </button>
+      )}
     </div>
   );
 }

@@ -1,6 +1,36 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { detectChartSpec } from './table-chart-detect';
+import { barChartScale, detectChartSpec } from './table-chart-detect';
+
+describe('barChartScale', () => {
+  it('draws positive-only amounts to the right of zero', () => {
+    assert.deepEqual(barChartScale([15, 30], 200, 500), {
+      zero: 200,
+      bars: [{ x: 200, end: 350, width: 150 }, { x: 200, end: 500, width: 300 }],
+    });
+  });
+
+  it('draws negative-only amounts to the left of zero', () => {
+    assert.deepEqual(barChartScale([-15, -30], 200, 500), {
+      zero: 500,
+      bars: [{ x: 350, end: 350, width: 150 }, { x: 200, end: 200, width: 300 }],
+    });
+  });
+
+  it('places mixed amounts and zero on a shared scale', () => {
+    assert.deepEqual(barChartScale([-15, 30, 0], 200, 500), {
+      zero: 300,
+      bars: [{ x: 200, end: 200, width: 100 }, { x: 300, end: 500, width: 200 }, { x: 300, end: 300, width: 0 }],
+    });
+  });
+
+  it('retains the axis for an all-zero set', () => {
+    assert.deepEqual(barChartScale([0, 0], 200, 500), {
+      zero: 200,
+      bars: [{ x: 200, end: 200, width: 0 }, { x: 200, end: 200, width: 0 }],
+    });
+  });
+});
 
 describe('detectChartSpec', () => {
   const categoryQtyColumns = [

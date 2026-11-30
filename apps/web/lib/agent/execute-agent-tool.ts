@@ -7,13 +7,14 @@ function toolErrorJson(message: string, code: string): string {
 export async function executeAgentTool(
   toolName: string,
   toolInput: Record<string, unknown>,
-  options?: { mcpAuthToken?: string }
+  options?: { mcpAuthToken?: string; signal?: AbortSignal }
 ): Promise<string> {
+  options?.signal?.throwIfAborted();
   switch (toolName) {
   case AgentToolName.CreateQueryPlan:
     return executeCreateQueryPlan(toolInput);
   case AgentToolName.PresentQueryResult:
-    return executePresentQueryResult(toolInput, options?.mcpAuthToken);
+    return executePresentQueryResult(toolInput, options?.mcpAuthToken, options?.signal);
   default:
     throw new Error(`Unknown agent tool: ${toolName}`);
   }
@@ -45,7 +46,8 @@ function executeCreateQueryPlan(input: Record<string, unknown>): string {
 
 async function executePresentQueryResult(
   input: Record<string, unknown>,
-  mcpAuthToken?: string
+  mcpAuthToken?: string,
+  signal?: AbortSignal,
 ): Promise<string> {
   const sql = typeof input.sql === 'string' ? input.sql.trim() : '';
   const hasRows = Array.isArray(input.rows);
@@ -102,6 +104,7 @@ async function executePresentQueryResult(
       method: 'POST',
       headers,
       body: JSON.stringify(body),
+      signal,
     });
 
     const text = await response.text();
@@ -110,6 +113,7 @@ async function executePresentQueryResult(
     }
     return text;
   } catch (err) {
+    signal?.throwIfAborted();
     const message = err instanceof Error ? err.message : 'unknown';
     return toolErrorJson(`Present API failed. ${message}`, 'PRESENT_API');
   }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useRef, useEffect, useMemo, type Dispatch, type SetStateAction } from 'react';
+import { useState, useRef, useEffect, useMemo } from 'react';
 import { flushSync } from 'react-dom';
 import MessageList from './MessageList';
 import InputArea from './InputArea';
@@ -10,7 +10,6 @@ import { useMcpAdapter } from '@/lib/mcp/hook/useMcpAdapter';
 import {
   CHAT_CONTENT_MAX_WIDTH,
   GPT_MODEL_GENERAL,
-  QUERY_PLAN_MESSAGE_ID,
 } from '@/constants';
 import {
   markAllPlanStepsCompleted,
@@ -19,6 +18,7 @@ import {
 } from '@/lib/chat/plan-progress';
 import { ChatCompletionCreateParamsBase } from 'openai/resources/chat/completions.js';
 import {
+  ChatCompletion,
   ChatCompletionFunctionTool,
   ChatCompletionMessageParam,
 } from 'openai/resources';
@@ -31,7 +31,7 @@ import { getHoroscope } from '@/lib/openai/actions';
 import { useTokenStore } from '@/stores/useTokenStore';
 import { useMcpKeyStore } from '@/stores/useMcpKeyStore';
 import Link from 'next/link';
-import { Trash, TriangleAlert } from 'lucide-react';
+import { Trash, Zap } from 'lucide-react';
 import PromptArgsModal from './PromptArgsModal';
 import ConfirmDialog from './ConfirmDialog';
 import { McpPrompt } from '@/lib/mcp/client';
@@ -47,7 +47,8 @@ import { sanitizeToolResultForUi } from '@/lib/chat/tool-result-ui-sanitize';
 import { useDomainContextStore } from '@/stores/useDomainContextStore';
 import { useLocaleStore } from '@/stores/useLocaleStore';
 import { useNotificationSettingsStore } from '@/stores/useNotificationSettingsStore';
-import { usePinnedTableStore } from '@/stores/usePinnedTableStore';
+import { useChatStorageFailure, useChatStore } from '@/stores/useChatStore';
+import useMobileLayout from './basic/useMobileLayout';
 import { useTranslations } from '@/lib/i18n/use-translations';
 import { notifyTurnCompleteIfBackground } from '@/lib/notifications/notify-turn-complete';
 import { useNotificationPermissionOnOpen } from '@/lib/notifications/use-notification-permission-on-open';
@@ -66,37 +67,34 @@ function promptNeedsArgsModal(prompt: McpPrompt): boolean {
   return getUserPromptArguments(prompt).length > 0;
 }
 
-function patchActivePlanMessage(
-  messages: Message[],
-  updater: (plan: QueryPlanData) => QueryPlanData
-): Message[] {
-  const idx = messages.findIndex(
-    (m) => m.id === QUERY_PLAN_MESSAGE_ID && m.planData
-  );
-  if (idx < 0) {
-    return messages;
+class ChatRequestError extends Error {
+  constructor(readonly translationKey: string) {
+    super(translationKey);
   }
-  return messages.map((m, i) =>
-    i === idx ? { ...m, planData: updater(m.planData!) } : m
-  );
 }
 
-/** Force plan To-do UI to paint before long await processTool / fetch. */
-function flushPlanProgress(
-  setMessages: Dispatch<SetStateAction<Message[]>>,
-  updater: (plan: QueryPlanData) => QueryPlanData
-): void {
-  flushSync(() => {
-    setMessages((prev) => patchActivePlanMessage(prev, updater));
-  });
-}
+export default function GPTAssistant({ active }: { active: boolean }) {
+  const messages = useChatStore((state) => state.messages);
+  const input = useChatStore((state) => state.draft);
+  const setInput = useChatStore((state) => state.setDraft);
+  const storageFailed = useChatStorageFailure((state) => state.failed);
+  const [ready, setReady] = useState(false);
+  const [promptError, setPromptError] = useState<string | null>(null);
+  const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
+  const mobile = useMobileLayout();
+  const activeTurn = useRef<{ id: string; controller: AbortController } | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const pendingMessage = messages.find((message) => message.turnStatus === 'pending');
+  const loading = Boolean(pendingMessage);
 
-export default function GPTAssistant() {
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [input, setInput] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    void Promise.resolve(useChatStore.persist.rehydrate()).then(() => setReady(true));
+  }, []);
+
+  useEffect(() => {
+    if (!active || !mobile) setMobileToolsOpen(false);
+  }, [active, mobile]);
+
   const [showCommandMenu, setShowCommandMenu] = useState(false);
   const [commandFilter, setCommandFilter] = useState('');
   const [selectedPromptIndex, setSelectedPromptIndex] = useState(0);
@@ -118,6 +116,7 @@ export default function GPTAssistant() {
     tools,
     prompts,
     isConnected,
+    isConnecting,
     authRequired: mcpAuthRequired,
     mcpKeyVerified,
     callTool,
@@ -146,7 +145,7 @@ export default function GPTAssistant() {
     if (!isConnected) {
       return [];
     }
-    return tools.map((t: any) => ({
+    return tools.map((t) => ({
       type: 'function',
       function: {
         name: t.name,
@@ -168,15 +167,10 @@ export default function GPTAssistant() {
     [hostTools, mcpTools]
   );
 
-  const displayError = error ?? mcpError ?? null;
-
-  useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
-
   const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const value = e.target.value;
     setInput(value);
+    setPromptError(null);
 
     const lastWord = value.split(/\s/).pop() || '';
     if (lastWord.startsWith('/')) {
@@ -223,9 +217,9 @@ export default function GPTAssistant() {
     try {
       const result = await getPrompt(prompt.name, { locale });
       const text = extractPromptText(result.messages ?? []);
-      setInput((prev) => prev.replace(/\/\S*$/, '').trim() + text);
+      insertPrompt(text);
     } catch {
-      setError(t('chat.failedLoadPrompt'));
+      setPromptError('chat.failedLoadPrompt');
     } finally {
       setShowCommandMenu(false);
     }
@@ -237,14 +231,22 @@ export default function GPTAssistant() {
     try {
       const result = await getPrompt(selectedPrompt.name, { ...args, locale });
       const text = extractPromptText(result.messages ?? []);
-      setInput((prev) => prev.replace(/\/\S*$/, '').trim() + text);
+      insertPrompt(text);
     } catch {
-      setError(t('chat.failedLoadParameterizedPrompt'));
+      setPromptError('chat.failedLoadParameterizedPrompt');
     }
+  }
+
+  function insertPrompt(text: string) {
+    const draft = useChatStore.getState().draft;
+    const prefix = draft.replace(/\/\S*$/, '').trimEnd();
+    setInput(prefix && text ? prefix + '\n' + text : prefix || text);
+    inputRef.current?.focus();
   }
 
   function handleSuggestFollowUp(text: string) {
     setInput(text.trim());
+    inputRef.current?.focus();
   }
 
   function handleInputKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
@@ -311,9 +313,10 @@ export default function GPTAssistant() {
 
   async function processTool(
     toolName: string,
-    toolInput: Record<string, unknown>
+    toolInput: Record<string, unknown>,
+    signal: AbortSignal,
   ): Promise<string> {
-    console.log('processTool', { toolName, toolInput });
+    signal.throwIfAborted();
 
     switch (toolName) {
     case GptFunctionName.Horoscope:
@@ -331,8 +334,10 @@ export default function GPTAssistant() {
         return await executeAgentTool(toolName, toolInput, {
           mcpAuthToken:
             isValidated && mcpKey ? mcpKey : undefined,
+          signal,
         });
       } catch (err: unknown) {
+        signal.throwIfAborted();
         const message = err instanceof Error ? err.message : 'unknown';
         return JSON.stringify({
           error: `Agent tool failed. ${message}`,
@@ -341,12 +346,10 @@ export default function GPTAssistant() {
     }
 
     try {
-      const response = await callTool(toolName, toolInput);
+      const response = await callTool(toolName, toolInput, signal);
       if (!response) {
         throw new Error('Empty response');
       }
-
-      console.log('processTool response', response);
 
       if (typeof response === 'string') {
         return response;
@@ -359,361 +362,224 @@ export default function GPTAssistant() {
       }
 
       return toolResultPayload(response);
-    } catch (err: any) {
+    } catch (err) {
+      signal.throwIfAborted();
       return JSON.stringify({
-        error: `Tool execution failed. ${err.message ?? 'unknown'}`,
+        error: `Tool execution failed. ${err instanceof Error ? err.message : 'unknown'}`,
       });
     }
   }
 
-  async function handleSendMessage() {
-    if (!input.trim() || loading) return;
-
-    const userMessage: Message = {
-      id: Date.now().toString(),
+  function handleSendMessage() {
+    const content = useChatStore.getState().draft;
+    if (!content.trim()) return;
+    void runTurn({
+      id: 'user-' + crypto.getRandomValues(new Uint32Array(4)).join('-'),
       role: 'user',
-      content: input,
+      content,
       timestamp: new Date(),
-    };
+    });
+  }
 
-    setMessages((prev) => [...prev, userMessage]);
-    setInput('');
-    setLoading(true);
-    setError(null);
+  function handleStop() {
+    const turn = activeTurn.current;
+    if (!turn) return;
+    activeTurn.current = null;
+    turn.controller.abort();
+    useChatStore.getState().finishTurn(turn.id, 'stopped');
+    inputRef.current?.focus();
+  }
+
+  async function runTurn(userMessage: Message, retry = false) {
+    if (!ready || !token || activeTurn.current) return;
+
+    const controller = new AbortController();
+    const { signal } = controller;
+    const { id } = userMessage;
+    const chat = useChatStore.getState();
+    activeTurn.current = { id, controller };
+
+    function interruptOnPageExit() {
+      if (activeTurn.current?.controller !== controller) return;
+      activeTurn.current = null;
+      chat.finishTurn(id, 'interrupted');
+      controller.abort();
+    }
+
+    window.addEventListener('beforeunload', interruptOnPageExit);
+    window.addEventListener('pagehide', interruptOnPageExit);
+    chat.startTurn(userMessage, retry);
+    setShowCommandMenu(false);
+    setPromptError(null);
 
     const turnUsage = new TurnUsageAccumulator();
+    const planId = 'plan-' + id;
     let previewForNotify = '';
     let hadError = false;
 
-    try {
-      if (!token) {
-        throw new Error('OpenAI API key is not configured');
-      }
+    function updatePlan(update: (plan: QueryPlanData) => QueryPlanData) {
+      flushSync(() => chat.updateMessages((current) => current.map((message) =>
+        message.id === planId && message.planData
+          ? { ...message, planData: update(message.planData) }
+          : message
+      )));
+    }
 
-      const conversationMessages: Array<ChatCompletionMessageParam> = [
+    try {
+      const current = useChatStore.getState().messages;
+      const earlier = current.slice(0, current.findIndex((message) => message.id === id));
+      const conversation: ChatCompletionMessageParam[] = [
         {
           role: 'system',
-          content: buildSystemPrompt({
-            userContext: domainContext,
-            locale,
-            serverInstructions: mcpInstructions,
-          }),
+          content: buildSystemPrompt({ userContext: domainContext, locale, serverInstructions: mcpInstructions }),
         },
-        ...messages
-          .filter((msg) => !msg.isUiMessage)
-          .map((msg) => ({
-            role: msg.role,
-            content: msg.content,
-          })),
-        { role: 'user', content: input },
+        ...earlier.filter((message) => !message.isUiMessage && !message.turnStatus)
+          .map(({ role, content }) => ({ role, content })),
+        { role: 'user', content: userMessage.content },
       ];
+      let tablePresented = false;
 
-      const openaiTools = [...GptFunctions];
-
-      const abortController = new AbortController();
-
-      const chatGPTRequest: ChatCompletionCreateParamsBase = {
-        ...GPT_MODEL_GENERAL,
-        tools: [...openaiTools, ...mcpTools],
-        messages: conversationMessages,
-      };
-
-      let response = await fetch('/api/openai', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...chatGPTRequest,
-          security_key: token,
-        }),
-        signal: abortController.signal,
-      });
-
-      if (!response.ok) {
-        let errorMessage = 'OpenAI proxy error';
-
-        if (response.status === 403) {
-          errorMessage = 'Authentication failed – please verify your OpenAI token.';
-          throw new Error(errorMessage);
-        }
-
-        if (response.status === 503) {
-          errorMessage = 'OpenAI is not configured on the server.';
-          throw new Error(errorMessage);
-        }
-
-        try {
-          const errorBody = await response.text();
-          errorMessage = errorBody.trim() || `HTTP ${response.status}`;
-
-          // try to parse JSON error if proxy sometimes returns JSON
-          try {
-            const jsonError = JSON.parse(errorBody);
-            errorMessage = jsonError.error?.message || jsonError.message || errorBody;
-          } catch {
-            // it's plain text → keep it as is
-          }
-        } catch {
-          // can't even read body
-        }
-        throw new Error(errorMessage);
-      }
-
-      let data = await response.json();
-      turnUsage.recordApiUsage(data.usage, GPT_MODEL_GENERAL.model);
-
-      if (!data.choices?.[0]) {
-        throw new Error('Invalid API response: no choices returned');
-      }
-
-      let dataTablePresentedThisTurn = false;
-
-      while (
-        data.choices[0].finish_reason === 'tool_calls' &&
-        data.choices[0].message?.tool_calls
-      ) {
-        const toolCalls = data.choices[0].message.tool_calls;
-
-        conversationMessages.push({
-          role: 'assistant',
-          content: data.choices[0].message.content || t('chat.callingTools'),
-          tool_calls: toolCalls.map((toolCall: any) => ({
-            type: 'function',
-            id: toolCall.id,
-            function: {
-              name: toolCall.function.name,
-              arguments: toolCall.function.arguments,
-            },
-          })),
-        });
-
-        for (const toolCall of toolCalls) {
-          try {
-            console.log('toolCall', toolCall);
-
-            const toolName = toolCall.function.name;
-
-            flushPlanProgress(setMessages, (plan) =>
-              markPlanStepRunning(plan, toolName)
-            );
-
-            const result = await processTool(
-              toolName,
-              JSON.parse(toolCall.function.arguments)
-            );
-
-            turnUsage.recordToolCall(toolName);
-
-            const planData = parseQueryPlanFromToolResult(
-              toolCall.function.name,
-              result
-            );
-            const tableData = parseTableFromToolResult(
-              toolCall.function.name,
-              result
-            );
-
-            let toolInput: Record<string, unknown> = {};
-            try {
-              toolInput = JSON.parse(toolCall.function.arguments) as Record<
-                string,
-                unknown
-              >;
-            } catch {
-              toolInput = { _raw: toolCall.function.arguments };
-            }
-
-            const assistantToolMessage: Message = {
-              id: `tool-${toolCall.id}`,
-              role: 'assistant',
-              content: '',
-              timestamp: new Date(),
-              toolName: toolCall.function.name,
-              toolInput,
-              toolResult: sanitizeToolResultForUi(toolName, result),
-              isUiMessage: true,
-            };
-
-            const planMessage: Message | undefined = planData
-              ? {
-                id: QUERY_PLAN_MESSAGE_ID,
-                role: 'assistant',
-                content: '',
-                timestamp: new Date(),
-                planData,
-                isUiMessage: true,
-              }
-              : undefined;
-
-            const tableMessage: Message | undefined = tableData
-              ? (() => {
-                dataTablePresentedThisTurn = true;
-                return {
-                  id: `table-${toolCall.id}`,
-                  role: 'assistant' as const,
-                  content: '',
-                  timestamp: new Date(),
-                  tableData,
-                  isUiMessage: true,
-                };
-              })()
-              : undefined;
-
-            setMessages((prev) => {
-              const withoutActivePlan = planMessage
-                ? prev.filter((m) => m.id !== QUERY_PLAN_MESSAGE_ID)
-                : prev;
-              return [
-                ...withoutActivePlan,
-                ...(shouldShowToolCallPanel(toolName)
-                  ? [assistantToolMessage]
-                  : []),
-                ...(planMessage ? [planMessage] : []),
-                ...(tableMessage ? [tableMessage] : []),
-              ];
-            });
-
-            if (!planMessage) {
-              const stepSucceeded =
-                toolName !== AgentToolName.PresentQueryResult ||
-                Boolean(tableData);
-              if (stepSucceeded) {
-                flushPlanProgress(setMessages, (plan) =>
-                  markPlanStepCompleted(plan, toolName)
-                );
-              }
-            }
-
-            conversationMessages.push({
-              role: 'tool',
-              tool_call_id: toolCall.id,
-              content: projectToolResultForModel(toolName, result),
-            });
-          } catch (err: any) {
-            const errorResult = JSON.stringify({
-              error:
-                'Tool execution failed: ' +
-                `${err.message || 'Unknown error'}`,
-            });
-
-            let failedInput: Record<string, unknown> = {};
-            try {
-              failedInput = JSON.parse(toolCall.function.arguments) as Record<
-                string,
-                unknown
-              >;
-            } catch {
-              failedInput = { _raw: toolCall.function.arguments };
-            }
-
-            if (shouldShowToolCallPanel(toolCall.function.name)) {
-              setMessages((prev) => [
-                ...prev,
-                {
-                  id: `tool-${toolCall.id}`,
-                  role: 'assistant',
-                  content: '',
-                  timestamp: new Date(),
-                  toolName: toolCall.function.name,
-                  toolInput: failedInput,
-                  toolResult: errorResult,
-                  isUiMessage: true,
-                },
-              ]);
-            }
-
-            conversationMessages.push({
-              role: 'tool',
-              tool_call_id: toolCall.id,
-              content: errorResult,
-            });
-          }
-        }
-
-        const chatGPTRequest: ChatCompletionCreateParamsBase = {
+      async function requestChoice() {
+        const request: ChatCompletionCreateParamsBase = {
           ...GPT_MODEL_GENERAL,
-          tools: [...openaiTools, ...mcpTools],
-          messages: conversationMessages,
+          tools: [...GptFunctions, ...mcpTools],
+          messages: conversation,
         };
-
-        response = await fetch('/api/openai', {
+        const response = await fetch('/api/openai', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            ...chatGPTRequest,
-            security_key: token,
-          }),
-          signal: abortController.signal,
+          body: JSON.stringify({ ...request, security_key: token }),
+          signal,
+        });
+        if (!response.ok) {
+          if (response.status === 401 || response.status === 403) throw new ChatRequestError('chat.requestAuth');
+          if (response.status === 429) throw new ChatRequestError('chat.requestRateLimit');
+          throw new ChatRequestError('chat.requestFailed');
+        }
+
+        const data = await response.json() as ChatCompletion;
+        signal.throwIfAborted();
+        turnUsage.recordApiUsage(data.usage, GPT_MODEL_GENERAL.model);
+        const choice = data.choices?.[0];
+        if (!choice?.message) throw new ChatRequestError('chat.requestFailed');
+        return choice;
+      }
+
+      let choice = await requestChoice();
+      while (choice.finish_reason === 'tool_calls' && choice.message.tool_calls?.length) {
+        const calls = choice.message.tool_calls.filter((call) => call.type === 'function');
+        if (calls.length === 0) break;
+
+        conversation.push({
+          role: 'assistant',
+          content: choice.message.content || t('chat.callingTools'),
+          tool_calls: calls,
         });
 
-        if (!response.ok) {
-          const errorData = await response.json();
-          throw new Error(errorData.error?.message || 'OpenAI API error');
-        }
+        for (const call of calls) {
+          signal.throwIfAborted();
+          const name = call.function.name;
+          const time = new Date();
+          const toolMessage: Message = {
+            id: 'tool-' + id + '-' + call.id,
+            role: 'assistant',
+            content: '',
+            timestamp: time,
+            toolName: name,
+            isUiMessage: true,
+          };
 
-        data = await response.json();
-        turnUsage.recordApiUsage(data.usage, GPT_MODEL_GENERAL.model);
-        if (!data?.choices?.[0]?.message) {
-          throw new Error(
-            'Invalid API response structure: missing choices or message'
-          );
+          let result: string;
+          try {
+            updatePlan((plan) => markPlanStepRunning(plan, name));
+            const input = JSON.parse(call.function.arguments) as Record<string, unknown>;
+            toolMessage.toolInput = input;
+            result = await processTool(name, input, signal);
+            signal.throwIfAborted();
+            turnUsage.recordToolCall(name);
+
+            const plan = parseQueryPlanFromToolResult(name, result);
+            const table = parseTableFromToolResult(name, result);
+            const entries: Message[] = [];
+            if (shouldShowToolCallPanel(name)) {
+              entries.push({ ...toolMessage, toolResult: sanitizeToolResultForUi(name, result) });
+            }
+            if (plan) {
+              chat.updateMessages((messages) => messages.filter((message) => message.id !== planId));
+              entries.push({ id: planId, role: 'assistant', content: '', timestamp: time, planData: plan, isUiMessage: true });
+            }
+            if (table) {
+              tablePresented = true;
+              entries.push({
+                id: 'table-' + id + '-' + call.id,
+                role: 'assistant',
+                content: '',
+                timestamp: time,
+                tableData: table,
+                isUiMessage: true,
+              });
+            }
+            chat.appendTurnMessages(id, entries);
+            if (!plan && (name !== AgentToolName.PresentQueryResult || table)) {
+              updatePlan((currentPlan) => markPlanStepCompleted(currentPlan, name));
+            }
+          } catch (error) {
+            signal.throwIfAborted();
+            result = JSON.stringify({ error: error instanceof Error ? error.message : 'Tool execution failed' });
+            if (shouldShowToolCallPanel(name)) {
+              chat.appendTurnMessages(id, [{
+                ...toolMessage,
+                toolInput: toolMessage.toolInput ?? { _raw: call.function.arguments },
+                toolResult: result,
+              }]);
+            }
+          }
+
+          conversation.push({
+            role: 'tool',
+            tool_call_id: call.id,
+            content: projectToolResultForModel(name, result),
+          });
         }
+        choice = await requestChoice();
       }
 
-      flushPlanProgress(setMessages, markAllPlanStepsCompleted);
-
-      let finalContent = data.choices[0].message.content || t('chat.noResponse');
-      if (dataTablePresentedThisTurn && finalContent.trim()) {
-        finalContent = stripMarkdownTables(finalContent, locale);
-      }
-
-      const assistantMessage: Message = {
-        id: `assistant-${Date.now()}`,
+      signal.throwIfAborted();
+      updatePlan(markAllPlanStepsCompleted);
+      const content = choice.message.content || t('chat.noResponse');
+      const finalContent = tablePresented ? stripMarkdownTables(content, locale) : content;
+      chat.appendTurnMessages(id, [{
+        id: 'assistant-' + id,
         role: 'assistant',
         content: finalContent,
         timestamp: new Date(),
         usageMeta: turnUsage.build(GPT_MODEL_GENERAL.model),
-      };
-
+      }]);
+      chat.finishTurn(id);
       previewForNotify = finalContent;
-      setMessages((prev) => [...prev, assistantMessage]);
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Unknown error';
+    } catch (error) {
+      if (signal.aborted) return;
+      const errorKey = error instanceof ChatRequestError ? error.translationKey : 'chat.requestFailed';
+      chat.finishTurn(id, 'error', errorKey);
+      previewForNotify = t(errorKey);
       hadError = true;
-      previewForNotify = errorMessage;
-      setError(errorMessage);
-
-      const errorAssistantMessage: Message = {
-        id: `error-${Date.now()}`,
-        role: 'assistant',
-        content: t('chat.errorPrefix', { message: errorMessage }),
-        timestamp: new Date(),
-        usageMeta: turnUsage.build(GPT_MODEL_GENERAL.model),
-      };
-      setMessages((prev) => [...prev, errorAssistantMessage]);
     } finally {
-      setLoading(false);
-      notifyTurnCompleteIfBackground({
-        preview: previewForNotify,
-        isError: hadError,
-        enabled: completionNotificationsEnabled,
-        t,
-      });
+      window.removeEventListener('beforeunload', interruptOnPageExit);
+      window.removeEventListener('pagehide', interruptOnPageExit);
+      if (activeTurn.current?.controller === controller) {
+        activeTurn.current = null;
+        notifyTurnCompleteIfBackground({ preview: previewForNotify, isError: hadError, enabled: completionNotificationsEnabled, t });
+      }
     }
   }
 
-  function handleClearMessage() {
-    setInput('');
-  }
-
-  function handleConfirmClearHistory() {
-    setMessages([]);
-    usePinnedTableStore.getState().unpin();
-  }
+  const mcpKeyMissing = mcpAuthRequired && !mcpKeyVerified;
+  const showSetup = ready && (!token || mcpKeyMissing || Boolean(mcpError));
 
   return (
     <div className="flex h-full w-full min-w-0 overflow-hidden">
       <PromptArgsModal
-        isOpen={showArgsModal}
+        isOpen={active && showArgsModal}
         onClose={() => setShowArgsModal(false)}
         onSubmit={handleArgsSubmit}
         arguments={
@@ -723,9 +589,9 @@ export default function GPTAssistant() {
       />
 
       <ConfirmDialog
-        isOpen={showClearConfirm}
+        isOpen={active && showClearConfirm}
         onClose={() => setShowClearConfirm(false)}
-        onConfirm={handleConfirmClearHistory}
+        onConfirm={() => useChatStore.getState().clearHistory()}
         title={t('chat.clearHistoryConfirmTitle')}
         message={t('chat.clearHistoryConfirmMessage')}
         confirmLabel={t('chat.clearHistoryConfirm')}
@@ -733,101 +599,79 @@ export default function GPTAssistant() {
         confirmDisabled={loading}
       />
 
-      <ToolsPanel tools={toolsList} />
+      <ToolsPanel
+        tools={toolsList}
+        active={active}
+        mobileOpen={mobile && mobileToolsOpen}
+        onCloseMobile={() => setMobileToolsOpen(false)}
+      />
 
-      <div className="relative flex flex-col flex-1 min-w-0 h-full overflow-hidden">
-        <header className="absolute w-full p-2 bg-transparent border-t border-gray-800">
-          <div className={`mx-auto w-full max-w-5xl min-w-0 px-2`}>
-
-            <div className="flex items-center gap-3 justify-between">
-              {domainContext.trim() ? (
-                <p className="text-xs text-gray-500 shrink-0">
-                  {t('chat.userContextActive')}
-                </p>
-              ) : (
-                <div className="flex-1" />
-              )}
-              {messages.length > 0 && (
-                <Button
-                  variant="danger"
-                  size="xs"
-                  onClick={() => setShowClearConfirm(true)}
-                  disabled={loading}
-                  title={t('chat.clearHistory')}
-                >
-                  <Trash className="h-5 w-5 " />
-                </Button>
-              )}
-            </div>
-
-            {displayError && (
-              <div className="max-w-2xl mx-auto bg-gray-900">
-                <div className="mt-3 p-3 bg-red-900/30 border border-red-700 rounded-lg text-red-300 text-sm">
-                  {displayError}
-                </div>
-              </div> 
-            )}
-
-            {!token && (
-              <div className="bg-gray-900 rounded-lg max-w-2xl mt-3 mx-auto">
-                <div className={`bg-blue-900/30 border border-blue-500/50 p-4 rounded-lg`}>
-                  <p className="flex items-center gap-1 text-sm text-blue-200">
-                    <TriangleAlert className="text-yellow-500 h-4 w-4" />
-                    {t('chat.tokenBannerLead')}{' '}
-                    <b>{t('chat.tokenBannerBold')}</b>.
-                  </p>
-                  <p className="text-sm text-blue-200">
-                    {t('chat.tokenBannerTail')}{' '}
-                    <Link
-                      href="/settings"
-                      className="font-bold underline"
-                    >
-                      {t('chat.tokenBannerSettings')}
-                    </Link>{' '}
-                    {t('chat.tokenBannerEnd')}
-                  </p>
-                </div>
-              </div>
-            )}
-
-            {token && mcpAuthRequired && !mcpKeyVerified && (
-              <div className="bg-gray-900 rounded-lg max-w-2xl mt-3 mx-auto">
-                <div className="bg-amber-900/30 border border-amber-500/50 p-4 rounded-lg">
-                  <p className="flex items-center gap-1 text-sm text-amber-200">
-                    <TriangleAlert className="text-yellow-500 h-4 w-4" />
-                    {t('chat.mcpBannerLead')}{' '}
-                    <b>{t('chat.mcpBannerBold')}</b>.
-                  </p>
-                  <p className="text-sm text-amber-200">
-                    {t('chat.mcpBannerTail')}{' '}
-                    <Link href="/settings" className="font-bold underline">
-                      {t('chat.mcpBannerSettings')}
-                    </Link>
-                    {t('chat.mcpBannerEnd')}
-                  </p>
-                </div>
-              </div>
+      <div className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden">
+        <header className="shrink-0 border-b border-gray-800 bg-gray-950/60">
+          <div className="mx-auto flex min-h-12 w-full max-w-4xl items-center gap-2 px-3 sm:px-6">
+            <button
+              type="button"
+              onClick={() => setMobileToolsOpen(true)}
+              className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-gray-700 px-2.5 text-sm text-gray-200 sm:hidden"
+              aria-haspopup="dialog"
+              aria-expanded={mobile && mobileToolsOpen}
+            >
+              <Zap className="size-4 text-blue-400" aria-hidden />
+              {t('tools.title')}
+            </button>
+            {domainContext.trim() && <p className="text-xs text-gray-400">{t('chat.userContextActive')}</p>}
+            {messages.length > 0 && (
+              <Button
+                variant="secondary"
+                size="xs"
+                className="ms-auto min-h-9"
+                onClick={() => setShowClearConfirm(true)}
+                disabled={loading}
+                aria-label={t('chat.clearHistory')}
+                title={t('chat.clearHistory')}
+              >
+                <Trash className="size-4" aria-hidden />
+              </Button>
             )}
           </div>
         </header>
 
         <PinnedTableDock />
 
-        <div className="flex-1 min-w-0 overflow-y-auto overflow-x-hidden">
-          <MessageList
-            messages={messages}
-            loading={loading}
-            onSuggestFollowUp={handleSuggestFollowUp}
-          />
-        </div>
+        <MessageList
+          active={active}
+          ready={ready}
+          messages={messages}
+          pendingMessage={pendingMessage}
+          onRetry={token ? (message) => void runTurn(message, true) : undefined}
+          onSuggestFollowUp={handleSuggestFollowUp}
+        >
+          {showSetup && (
+            <section aria-label={t('chat.setupTitle')} className="rounded-xl border border-blue-500/30 bg-blue-950/45 p-4 text-sm">
+              <h2 className="mb-2 font-semibold text-blue-100">{t('chat.setupTitle')}</h2>
+              <ul className="mb-3 space-y-1 text-gray-200">
+                <li>{t(token ? 'chat.openaiReady' : 'chat.openaiMissing')}</li>
+                <li>{t(isConnected ? 'chat.mcpReady' : mcpKeyMissing ? 'chat.mcpMissing' : isConnecting || !mcpError ? 'chat.mcpConnecting' : 'chat.mcpUnavailable')}</li>
+              </ul>
+              <Link href="/settings" className="inline-flex min-h-9 items-center rounded-lg border border-blue-400/50 px-3 font-semibold text-blue-200 hover:bg-blue-500/20">
+                {t('chat.openSettings')}
+              </Link>
+            </section>
+          )}
+          {storageFailed && (
+            <p role="status" className="rounded-lg border border-amber-500/40 bg-amber-950/60 px-3 py-2 text-sm text-amber-100">
+              {t('chat.storageWarning')}
+            </p>
+          )}
+        </MessageList>
 
         <div
-          className={`relative mx-auto w-full ${CHAT_CONTENT_MAX_WIDTH} min-w-0 px-6`}
+          className={`relative mx-auto w-full ${CHAT_CONTENT_MAX_WIDTH} min-w-0 shrink-0 px-3 sm:px-6`}
         >
           {showCommandMenu && filteredPrompts.length > 0 && (
             <div
               aria-label="command-menu"
-              className="absolute bottom-full left-0 right-0 mb-2 max-h-96 overflow-auto rounded-lg border border-gray-700 bg-gray-800 shadow-xl z-50 p-1"
+              className="absolute bottom-full left-0 right-0 mb-2 max-h-[min(24rem,45dvh)] overflow-auto rounded-lg border border-gray-700 bg-gray-800 shadow-xl z-50 p-1"
             >
               {filteredPrompts.map((prompt, index) => (
                 <button
@@ -852,14 +696,17 @@ export default function GPTAssistant() {
               ))}
             </div>
           )}
+          {promptError && <p role="alert" className="pt-2 text-sm text-red-300">{t(promptError)}</p>}
           <InputArea
+            inputRef={inputRef}
             input={input}
             onChange={handleInputChange}
             onKeyDown={handleInputKeyDown}
             loading={loading}
-            disabled={!token}
+            disabled={!ready || !token}
             onSendMessage={handleSendMessage}
-            onClearMessage={handleClearMessage}
+            onClearMessage={() => { setInput(''); setShowCommandMenu(false); inputRef.current?.focus(); }}
+            onStop={handleStop}
           />
         </div>
       </div>

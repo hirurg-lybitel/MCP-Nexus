@@ -119,3 +119,22 @@ export function detectChartSpec(
 }
 
 export { toNumber as chartValueToNumber };
+
+export function barChartScale(values: number[], left: number, right: number) {
+  const min = Math.min(0, ...values);
+  const max = Math.max(0, ...values);
+  const magnitude = Math.max(-min, max, Number.MIN_VALUE);
+  const lower = min / magnitude;
+  const range = max / magnitude - lower;
+  const position = (value: number) =>
+    range === 0 ? left : left + ((value / magnitude - lower) / range) * (right - left);
+  const zero = position(0);
+
+  return {
+    zero,
+    bars: values.map((value) => {
+      const end = position(value);
+      return { x: Math.min(zero, end), end, width: Math.abs(end - zero) };
+    }),
+  };
+}

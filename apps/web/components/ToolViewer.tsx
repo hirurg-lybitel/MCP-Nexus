@@ -2,7 +2,7 @@
 
 import { Tool } from "@/types";
 import { X, Zap } from "lucide-react";
-import Button from "./basic/Button";
+import Modal from "./basic/Modal";
 import { useTranslations } from "@/lib/i18n/use-translations";
 
 function SchemaViewer({ schema }: { schema: Record<string, unknown> }) {
@@ -41,24 +41,26 @@ function SchemaViewer({ schema }: { schema: Record<string, unknown> }) {
 }
 
 
-export default function ToolViewer({ tool, onClose }: { tool: Tool, onClose: () => void }) {
+export default function ToolViewer({ tool, onClose }: { tool: Tool | null, onClose: () => void }) {
   const { t } = useTranslations();
 
   return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-      <div className="bg-gray-800 border border-gray-700 rounded-lg max-w-md w-full max-h-96 flex flex-col shadow-xl">
-        <div className="flex items-center justify-between p-4 border-b border-gray-700">
+    <Modal open={Boolean(tool)} onClose={onClose} label={tool?.name ?? t('tools.title')} className="fixed inset-0 m-auto w-md max-w-[calc(100%-2rem)] rounded-xl border border-gray-700 bg-gray-800 shadow-xl">
+      {tool && <div className="flex max-h-[85dvh] flex-col">
+        <div className="flex shrink-0 items-center justify-between gap-2 p-4 border-b border-gray-700">
           <div className="flex items-center gap-2">
             <Zap className="w-5 h-5 text-yellow-500" />
-            <h2 className="text-lg font-bold text-white">
+            <h2 className="break-all text-lg font-bold text-white">
               {tool.name}
             </h2>
           </div>
           <button
-            onClick={() => onClose()}
-            className="p-1 hover:bg-gray-700 rounded transition-colors"
+            type="button"
+            onClick={onClose}
+            aria-label={t('tools.close')}
+            className="grid size-10 shrink-0 place-items-center rounded-lg hover:bg-gray-700"
           >
-            <X className="w-5 h-5 text-gray-400" />
+            <X className="size-5 text-gray-300" aria-hidden />
           </button>
         </div>
 
@@ -80,15 +82,7 @@ export default function ToolViewer({ tool, onClose }: { tool: Tool, onClose: () 
           </div>
         </div>
 
-        <div className="p-4 border-t border-gray-700 bg-gray-900/50">
-          <Button
-            onClick={() => onClose()}
-            className="w-full"
-          >
-            {t('tools.close')}
-          </Button>
-        </div>
-      </div>
-    </div>
+      </div>}
+    </Modal>
   );
 }

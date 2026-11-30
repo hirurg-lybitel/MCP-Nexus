@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { TurnUsageAccumulator, parseApiUsage } from './turn-usage';
-import { formatTurnUsageLine } from '@/components/TurnUsageFooter';
+import { formatTurnUsageValues } from '@/components/TurnUsageFooter';
 
 describe('parseApiUsage', () => {
   it('parses OpenAI usage object', () => {
@@ -64,9 +64,9 @@ describe('TurnUsageAccumulator', () => {
   });
 });
 
-describe('formatTurnUsageLine', () => {
+describe('formatTurnUsageValues', () => {
   it('formats cost and token counts', () => {
-    const line = formatTurnUsageLine({
+    const values = formatTurnUsageValues({
       model: 'gpt-4.1-mini',
       usage: {
         promptTokens: 3840,
@@ -85,6 +85,6 @@ describe('formatTurnUsageLine', () => {
       pricingNote: 'test',
     }, 'en-US');
 
-    assert.equal(line, '≈ $0.0023 in/out 3 840/210');
+    assert.deepEqual(values, { cost: '$0.0023', input: '3 840', output: '210' });
   });
 });

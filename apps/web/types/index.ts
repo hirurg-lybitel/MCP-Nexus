@@ -61,11 +61,16 @@ export interface TableDisplayData {
   };
 }
 
+export type ChatTurnStatus = 'pending' | 'stopped' | 'interrupted' | 'error';
+
 export interface Message {
   id: string;
   role: "user" | "assistant";
   content: string;
   timestamp: Date;
+  turnId?: string;
+  turnStatus?: ChatTurnStatus;
+  turnErrorKey?: string;
   toolName?: string;
   toolInput?: Record<string, unknown>;
   toolResult?: string;

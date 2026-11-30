@@ -111,7 +111,7 @@ describe('parseAccountingToolTable', () => {
         ],
       })
     );
-    assert.ok(table);
-    assert.match(table!.title, /Карта счёта/);
+    assert.ok(table?.title);
+    assert.match(table.title, /Карта счёта/);
   });
 });

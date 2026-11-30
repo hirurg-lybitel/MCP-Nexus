@@ -1,188 +1,105 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { McpClientAdapter, McpPrompt, McpTool } from '../client';
+import { McpClientAdapter, type McpPrompt, type McpTool } from '../client';
 import { useMcpKeyStore } from '@/stores/useMcpKeyStore';
 
 export const useMcpAdapter = () => {
   const { mcpKey, isValidated } = useMcpKeyStore();
-  const [client, setClient] = useState<McpClientAdapter | null>(null);
   const [isConnected, setIsConnected] = useState(false);
   const [isConnecting, setIsConnecting] = useState(false);
-  const [tools, setTools] = useState<Array<McpTool>>([]);
-  const [prompts, setPrompts] = useState<Array<McpPrompt>>([]);
+  const [tools, setTools] = useState<McpTool[]>([]);
+  const [prompts, setPrompts] = useState<McpPrompt[]>([]);
   const [instructions, setInstructions] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [authRequired, setAuthRequired] = useState<boolean | null>(null);
   const clientRef = useRef<McpClientAdapter | null>(null);
 
-  const canConnect =
-    authRequired === false || (authRequired === true && isValidated && Boolean(mcpKey));
+  const mcpKeyVerified = isValidated && Boolean(mcpKey);
+  const authToken = authRequired === false ? undefined : authRequired && mcpKeyVerified ? mcpKey : null;
 
-  const disconnectClient = useCallback(async () => {
-    const active = clientRef.current;
-    if (!active) {
-      return;
-    }
-    clientRef.current = null;
-    setClient(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch('/api/settings/mcp-auth-status', { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Could not check MCP access');
+        const status: { authRequired?: boolean } = await response.json();
+        if (!controller.signal.aborted) setAuthRequired(Boolean(status.authRequired));
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setAuthRequired(true);
+      });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
     setIsConnected(false);
+    setIsConnecting(authToken !== null);
+    setError(null);
     setTools([]);
     setPrompts([]);
     setInstructions(null);
-    await active.disconnect().catch(() => undefined);
-  }, []);
+    if (authToken === null) return;
 
-  const connectClient = useCallback(async () => {
-    if (!canConnect || isConnecting || clientRef.current) {
-      return;
-    }
+    const controller = new AbortController();
+    const { signal } = controller;
+    const client = new McpClientAdapter(window.location.origin + '/api/mcp', { authToken });
 
-    setIsConnecting(true);
-    setError(null);
-
-    try {
-      const authToken = authRequired ? mcpKey : undefined;
-      const newClient = new McpClientAdapter(
-        `${window.location.origin}/api/mcp`,
-        { authToken }
-      );
-      await newClient.connect();
-
-      const toolsResult = await newClient.listTools();
-      // Empty / unsupported prompts must not surface as Next.js Console McpError (-32601).
-      const promptsResult = await newClient.listPrompts();
-
-      let serverInstructions = newClient.getInstructions() ?? null;
-      if (!serverInstructions) {
-        try {
-          const headers: HeadersInit = {};
-          if (authToken) {
-            headers.Authorization = `Bearer ${authToken}`;
-          }
-          const instrRes = await fetch('/api/mcp/instructions', { headers });
-          if (instrRes.ok) {
-            const body = (await instrRes.json()) as {
-              instructions?: string;
-            };
-            if (body.instructions?.trim()) {
-              serverInstructions = body.instructions;
+    async function connect() {
+      try {
+        await client.connect();
+        signal.throwIfAborted();
+        const toolsResult = await client.listTools();
+        signal.throwIfAborted();
+        const promptsResult = await client.listPrompts();
+        let serverInstructions = client.getInstructions() ?? null;
+        if (!serverInstructions && !signal.aborted) {
+          const headers: HeadersInit = authToken ? { Authorization: 'Bearer ' + authToken } : {};
+          try {
+            const response = await fetch('/api/mcp/instructions', { headers, signal });
+            if (response.ok) {
+              const body: { instructions?: string } = await response.json();
+              serverInstructions = body.instructions?.trim() || null;
             }
+          } catch {
+            // Instructions are optional for servers that provide tools and prompts.
           }
-        } catch (instrError) {
-          console.warn('MCP instructions fetch failed:', instrError);
         }
+        signal.throwIfAborted();
+        clientRef.current = client;
+        setIsConnected(true);
+        setTools(toolsResult.tools);
+        setPrompts(promptsResult.prompts ?? []);
+        setInstructions(serverInstructions);
+      } catch (error) {
+        if (!signal.aborted) setError(error instanceof Error ? error.message : 'Failed to connect');
+        void client.disconnect();
+      } finally {
+        if (!signal.aborted) setIsConnecting(false);
       }
-
-      clientRef.current = newClient;
-      setClient(newClient);
-      setIsConnected(true);
-      setInstructions(serverInstructions);
-      setTools(
-        toolsResult.tools.map((tool) => ({
-          name: tool.name,
-          description: tool.description,
-          inputSchema: tool.inputSchema,
-          outputSchema: tool.outputSchema,
-        }))
-      );
-      setPrompts(
-        (promptsResult.prompts ?? []).map((prompt) => ({
-          name: prompt.name,
-          description: prompt.description,
-          arguments: prompt.arguments,
-        }))
-      );
-    } catch (err) {
-      console.error('Error connecting to server:', err);
-      setError(err instanceof Error ? err.message : 'Failed to connect');
-      setIsConnected(false);
-      await disconnectClient();
-    } finally {
-      setIsConnecting(false);
     }
-  }, [authRequired, canConnect, disconnectClient, isConnecting, mcpKey]);
 
-  useEffect(() => {
-    let cancelled = false;
-
-    fetch('/api/settings/mcp-auth-status')
-      .then((response) => response.json())
-      .then((data: { authRequired?: boolean }) => {
-        if (!cancelled) {
-          setAuthRequired(Boolean(data.authRequired));
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setAuthRequired(true);
-        }
-      });
-
+    void connect();
     return () => {
-      cancelled = true;
+      controller.abort();
+      if (clientRef.current === client) {
+        clientRef.current = null;
+        void client.disconnect();
+      }
     };
+  }, [authToken]);
+
+  const callTool = useCallback(async (name: string, args: Record<string, unknown>, signal?: AbortSignal) => {
+    const client = clientRef.current;
+    if (!client) throw new Error('Not connected to MCP server.');
+    return client.callTool(name, args, signal);
   }, []);
 
-  useEffect(() => {
-    if (authRequired === null) {
-      return;
-    }
+  const getPrompt = useCallback(async (name: string, args?: Record<string, unknown>) => {
+    const client = clientRef.current;
+    if (!client) throw new Error('Not connected to MCP server.');
+    return client.getPrompt(name, args);
+  }, []);
 
-    if (canConnect) {
-      void connectClient();
-      return;
-    }
-
-    void disconnectClient();
-    if (authRequired) {
-      setError('MCP access key is required. Verify your key in Settings.');
-    } else {
-      setError(null);
-    }
-  }, [authRequired, canConnect, connectClient, disconnectClient]);
-
-  useEffect(() => {
-    return () => {
-      void disconnectClient();
-    };
-  }, [disconnectClient]);
-
-  const callTool = useCallback(
-    async (name: string, args: Record<string, unknown>) => {
-      if (!clientRef.current) {
-        const message = 'Not connected to MCP server.';
-        setError(message);
-        throw new Error(message);
-      }
-
-      return await clientRef.current.callTool(name, args);
-    },
-    []
-  );
-
-  const getPrompt = useCallback(
-    async (name: string, args?: Record<string, unknown>) => {
-      if (!clientRef.current) {
-        const message = 'Not connected to MCP server.';
-        setError(message);
-        throw new Error(message);
-      }
-      return await clientRef.current.getPrompt(name, args);
-    },
-    []
-  );
-
-  return {
-    isConnected,
-    isConnecting,
-    authRequired: authRequired ?? true,
-    mcpKeyVerified: isValidated && Boolean(mcpKey),
-    error,
-    tools,
-    prompts,
-    instructions,
-    callTool,
-    getPrompt,
-  };
+  return { isConnected, isConnecting, authRequired, mcpKeyVerified, error, tools, prompts, instructions, callTool, getPrompt };
 };

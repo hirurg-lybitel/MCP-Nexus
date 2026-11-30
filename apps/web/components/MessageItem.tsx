@@ -17,6 +17,7 @@ import { useLocaleStore } from "@/stores/useLocaleStore";
 import { localeToBcp47 } from "@/lib/i18n/types";
 import { useTranslations } from "@/lib/i18n/use-translations";
 import { useDeveloperModeStore } from "@/stores/useDeveloperModeStore";
+import Button from './basic/Button';
 
 
 interface MessageItemProps {
@@ -24,23 +25,32 @@ interface MessageItemProps {
   /** Hide GFM tables when data was already shown via present_query_result. */
   stripMarkdownTables?: boolean;
   onSuggestFollowUp?: (text: string) => void;
+  onRetry?: () => void;
+  retryDisabled: boolean;
 }
 
 export default function MessageItem({
   message,
   stripMarkdownTables: stripTables = false,
   onSuggestFollowUp,
+  onRetry,
+  retryDisabled,
 }: MessageItemProps) {
   const isUser = message.role === "user";
   const locale = useLocaleStore((s) => s.locale);
   const { t } = useTranslations();
   const developerMode = useDeveloperModeStore((s) => s.developerMode);
+  const statusKey = {
+    pending: '',
+    stopped: 'chat.requestStopped',
+    interrupted: 'chat.requestInterrupted',
+    error: message.turnErrorKey ?? 'chat.requestFailed',
+  }[message.turnStatus ?? 'pending'];
 
   const formatTime = (date: Date) => {
     return date.toLocaleTimeString(localeToBcp47(locale), {
       hour: "2-digit",
       minute: "2-digit",
-      second: "2-digit",
     });
   };
 
@@ -58,19 +68,19 @@ export default function MessageItem({
 
   return (
     <div
-      aria-label="Message Item"
-      className={`flex gap-3 min-w-0 w-full ${
+      data-message-id={message.id}
+      className={`flex gap-2 sm:gap-3 min-w-0 w-full ${
         isUser ? "justify-end" : "justify-start"
       }`}
     >
       {!isUser && (
-        <div className="w-8 h-8 rounded-full bg-blue-600 flex items-center justify-center shrink-0">
+        <div className="size-7 sm:size-8 rounded-full bg-blue-600 flex items-center justify-center shrink-0">
           <span className="text-white text-sm font-semibold">{t('message.ai')}</span>
         </div>
       )}
 
       <div
-        className={`rounded-lg px-4 min-w-0 ${
+        className={`rounded-lg px-3 sm:px-4 min-w-0 break-words ${
           hasBody ? "py-3" : "py-2"
         } ${message.tableData || message.planData || isToolPanel ? "max-w-full flex-1" : "max-w-2xl"} ${
           isUser
@@ -138,20 +148,31 @@ export default function MessageItem({
 
         
 
+        {statusKey && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-gray-950/85 px-3 py-2 text-sm text-gray-100">
+            <p role={message.turnStatus === 'error' ? 'alert' : 'status'}>{t(statusKey)}</p>
+            {onRetry && (
+              <Button type="button" variant="secondary" size="sm" onClick={onRetry} disabled={retryDisabled}>
+                {t('chat.retry')}
+              </Button>
+            )}
+          </div>
+        )}
+
         {!isToolPanel && (
           <>
             {message.usageMeta && !isUser && (
               <TurnUsageFooter meta={message.usageMeta} />
             )}
-            <span className="text-xs opacity-60 mt-2 block">
+            <time className="text-xs text-white/85 mt-2 block" dateTime={message.timestamp.toISOString()}>
               {formatTime(message.timestamp)}
-            </span>
+            </time>
           </>
         )}
       </div>
 
       {isUser && (
-        <div className="w-8 h-8 rounded-full bg-gray-700 flex items-center justify-center shrink-0">
+        <div className="hidden size-8 rounded-full bg-gray-700 sm:flex items-center justify-center shrink-0">
           <span className="text-white text-sm font-semibold">{t('message.you')}</span>
         </div>
       )}

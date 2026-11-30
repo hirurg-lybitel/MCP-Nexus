@@ -1,7 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, type ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { X } from 'lucide-react';
+import { usePathname } from 'next/navigation';
+import Modal from './basic/Modal';
 
 interface TableResultOverlayProps {
   isOpen: boolean;
@@ -11,68 +13,30 @@ interface TableResultOverlayProps {
   children: ReactNode;
 }
 
-export default function TableResultOverlay({
-  isOpen,
-  onClose,
-  title,
-  closeLabel,
-  children,
-}: TableResultOverlayProps) {
-  const handleClose = useCallback(() => {
-    onClose();
-  }, [onClose]);
+export default function TableResultOverlay({ isOpen, onClose, title, closeLabel, children }: TableResultOverlayProps) {
+  const active = usePathname() === '/chat';
 
   useEffect(() => {
-    if (!isOpen) {
-      return;
-    }
-
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        handleClose();
-      }
-    };
-    document.addEventListener('keydown', handleEscape);
-
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      document.removeEventListener('keydown', handleEscape);
-    };
-  }, [isOpen, handleClose]);
-
-  if (!isOpen) {
-    return null;
-  }
+    if (isOpen && !active) onClose();
+  }, [active, isOpen, onClose]);
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex flex-col bg-gray-950/95 p-4 md:p-6"
-      role="dialog"
-      aria-modal="true"
-      aria-label={title?.trim() || closeLabel}
-    >
-      <div className="flex shrink-0 items-start justify-between gap-3 pb-3 border-b border-gray-700/80">
-        {title ? (
-          <h2 className="text-base font-semibold text-emerald-400 min-w-0 break-words">
-            {title}
-          </h2>
-        ) : (
-          <span className="sr-only">{closeLabel}</span>
-        )}
-        <button
-          type="button"
-          onClick={handleClose}
-          title={closeLabel}
-          aria-label={closeLabel}
-          className="inline-flex shrink-0 items-center justify-center rounded-md border border-gray-600/80 bg-gray-800/60 p-1.5 text-gray-200 hover:bg-gray-700/80 transition-colors"
-        >
-          <X className="h-4 w-4" aria-hidden />
-        </button>
+    <Modal open={active && isOpen} onClose={onClose} label={title?.trim() || closeLabel} className="fixed inset-0 m-0 h-dvh w-screen max-h-none max-w-none bg-gray-950">
+      <div className="flex h-full flex-col p-3 sm:p-6">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-gray-700/80 pb-2">
+          <h2 className={title ? 'min-w-0 break-words font-semibold text-emerald-400' : 'sr-only'}>{title || closeLabel}</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            title={closeLabel}
+            aria-label={closeLabel}
+            className="ms-auto grid size-10 shrink-0 place-items-center rounded-lg border border-gray-700 bg-gray-800 text-gray-200 hover:bg-gray-700"
+          >
+            <X className="size-4" aria-hidden />
+          </button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-auto pt-3">{children}</div>
       </div>
-      <div className="flex-1 min-h-0 overflow-auto pt-4">{children}</div>
-    </div>
+    </Modal>
   );
 }

@@ -1,8 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useCallback } from 'react';
-import Card from '@/components/basic/Card';
-import Button from '@/components/basic/Button';
+import Button from './basic/Button';
+import Modal from './basic/Modal';
 
 interface ConfirmDialogProps {
   isOpen: boolean;
@@ -17,66 +16,26 @@ interface ConfirmDialogProps {
 }
 
 export default function ConfirmDialog({
-  isOpen,
-  onClose,
-  onConfirm,
-  title,
-  message,
-  confirmLabel,
-  cancelLabel,
-  confirmVariant = 'danger',
-  confirmDisabled = false,
+  isOpen, onClose, onConfirm, title, message, confirmLabel, cancelLabel,
+  confirmVariant = 'danger', confirmDisabled = false,
 }: ConfirmDialogProps) {
-  const overlayRef = useRef<HTMLDivElement>(null);
-
-  const handleClose = useCallback(() => {
-    onClose();
-  }, [onClose]);
-
-  useEffect(() => {
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') handleClose();
-    };
-    if (isOpen) {
-      document.addEventListener('keydown', handleEscape);
-      return () => document.removeEventListener('keydown', handleEscape);
-    }
-  }, [isOpen, handleClose]);
-
-  const handleClickOutside = (e: React.MouseEvent) => {
-    if (overlayRef.current && e.target === overlayRef.current) {
-      handleClose();
-    }
-  };
-
-  const handleConfirm = () => {
-    onConfirm();
-    handleClose();
-  };
-
-  if (!isOpen) return null;
-
   return (
-    <div
-      ref={overlayRef}
-      className="fixed inset-0 bg-black/50 flex items-center justify-center z-50"
-      onClick={handleClickOutside}
-    >
-      <Card title={title} className="w-md max-w-full">
-        <p>{message}</p>
-        <div className="mt-6 flex justify-end gap-3">
-          <Button variant="secondary" onClick={handleClose}>
+    <Modal open={isOpen} onClose={onClose} label={title} className="fixed inset-0 m-auto w-md max-w-[calc(100%-2rem)] rounded-xl border border-gray-700 bg-gray-900 shadow-xl">
+      <div className="p-5">
+        <h2 className="mb-3 text-lg font-semibold">{title}</h2>
+        <p className="text-sm text-gray-300">{message}</p>
+        <div className="mt-6 flex flex-wrap justify-end gap-3">
+          <Button type="button" variant="secondary" onClick={onClose} data-initial-focus>
             {cancelLabel}
           </Button>
-          <Button
-            variant={confirmVariant}
-            onClick={handleConfirm}
-            disabled={confirmDisabled}
-          >
+          <Button type="button" variant={confirmVariant} disabled={confirmDisabled} onClick={() => {
+            onConfirm();
+            onClose();
+          }}>
             {confirmLabel}
           </Button>
         </div>
-      </Card>
-    </div>
+      </div>
+    </Modal>
   );
 }

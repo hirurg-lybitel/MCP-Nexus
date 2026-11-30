@@ -3,6 +3,7 @@
 import { useMemo } from 'react';
 import type { TableColumn } from '@/types';
 import {
+  barChartScale,
   chartValueToNumber,
   type ChartSpec,
 } from '@/lib/chat/table-chart-detect';
@@ -19,6 +20,7 @@ const BAR_HEIGHT = 28;
 const BAR_GAP = 6;
 const LABEL_WIDTH = 120;
 const CHART_PADDING = 8;
+const VIEW_WIDTH = 680;
 
 export default function TableChartView({
   spec,
@@ -49,7 +51,7 @@ export default function TableChartView({
     });
   }, [rows, spec.labelKey, spec.useRowIndex, spec.valueKey]);
 
-  const maxValue = Math.max(...points.map((p) => p.value), 0);
+  const { zero, bars } = barChartScale(points.map((point) => point.value), LABEL_WIDTH + 106, VIEW_WIDTH - 106);
   const chartHeight =
     points.length * BAR_HEIGHT + Math.max(0, points.length - 1) * BAR_GAP;
 
@@ -61,7 +63,7 @@ export default function TableChartView({
     [bcp47]
   );
 
-  if (points.length === 0 || maxValue <= 0) {
+  if (points.length === 0) {
     return null;
   }
 
@@ -72,19 +74,21 @@ export default function TableChartView({
         aria-label={valueCol?.label ?? spec.valueKey}
         width="100%"
         height={chartHeight + CHART_PADDING * 2}
-        viewBox={`0 0 640 ${chartHeight + CHART_PADDING * 2}`}
+        viewBox={`0 0 ${VIEW_WIDTH} ${chartHeight + CHART_PADDING * 2}`}
         preserveAspectRatio="xMinYMid meet"
         className="min-w-[20rem]"
       >
+        <line x1={zero} x2={zero} y1={0} y2={chartHeight + CHART_PADDING * 2} className="stroke-gray-500" />
         {points.map((point, index) => {
           const y =
             CHART_PADDING + index * (BAR_HEIGHT + BAR_GAP);
-          const barMaxWidth = 640 - LABEL_WIDTH - 56;
-          const barWidth =
-            maxValue > 0 ? (point.value / maxValue) * barMaxWidth : 0;
+          const bar = bars[index]!;
+          const negative = point.value < 0;
+          const label = numberFmt.format(point.value);
 
           return (
             <g key={`${point.label}-${index}`}>
+              <title>{point.label} — {point.value.toLocaleString(bcp47)}</title>
               <text
                 x={0}
                 y={y + BAR_HEIGHT / 2}
@@ -95,21 +99,22 @@ export default function TableChartView({
                 {truncateLabel(point.label, 18)}
               </text>
               <rect
-                x={LABEL_WIDTH}
+                x={bar.x}
                 y={y}
-                width={Math.max(barWidth, point.value > 0 ? 2 : 0)}
+                width={bar.width}
                 height={BAR_HEIGHT}
                 rx={3}
-                className="fill-emerald-500/80"
+                className={negative ? 'fill-amber-400/80' : 'fill-emerald-500/80'}
               />
               <text
-                x={LABEL_WIDTH + barWidth + 6}
+                x={bar.end + (negative ? -6 : 6)}
+                textAnchor={negative ? 'end' : 'start'}
                 y={y + BAR_HEIGHT / 2}
                 dominantBaseline="middle"
                 className="fill-gray-200 text-[11px] tabular-nums"
                 style={{ fontSize: 11 }}
               >
-                {numberFmt.format(point.value)}
+                {label.length > 16 ? point.value.toExponential(2) : label}
               </text>
             </g>
           );

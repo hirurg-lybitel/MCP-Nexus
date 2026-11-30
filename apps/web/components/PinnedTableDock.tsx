@@ -5,13 +5,13 @@ import { ChevronDown, PinOff } from 'lucide-react';
 import DataTableView from './DataTableView';
 import { CHAT_CONTENT_MAX_WIDTH } from '@/constants';
 import { useTranslations } from '@/lib/i18n/use-translations';
-import { usePinnedTableStore } from '@/stores/usePinnedTableStore';
+import { useChatStore } from '@/stores/useChatStore';
 
 export default function PinnedTableDock() {
   const { t } = useTranslations();
-  const data = usePinnedTableStore((s) => s.data);
-  const messageId = usePinnedTableStore((s) => s.messageId);
-  const unpin = usePinnedTableStore((s) => s.unpin);
+  const messageId = useChatStore((s) => s.pinnedMessageId);
+  const data = useChatStore((s) => s.messages.find((message) => message.id === s.pinnedMessageId)?.tableData);
+  const setPinnedMessage = useChatStore((s) => s.setPinnedMessage);
   const [collapsed, setCollapsed] = useState(false);
 
   if (!data || !messageId) {
@@ -25,9 +25,9 @@ export default function PinnedTableDock() {
     <div
       role="region"
       aria-label={t('table.pinnedDockLabel')}
-      className={`z-50 mx-auto w-full ${CHAT_CONTENT_MAX_WIDTH} shrink-0 border-b border-l border-r rounded-b-lg border-gray-700/80 bg-gray-900/95`}
+      className={`mx-auto w-full ${CHAT_CONTENT_MAX_WIDTH} shrink-0 border-b border-l border-r rounded-b-lg border-gray-700/80 bg-gray-900/95`}
     >
-      <div className={`w-full min-w-0 px-6 py-2`}>
+      <div className="w-full min-w-0 px-3 py-2 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <span className="text-xs font-medium uppercase tracking-wide text-emerald-400/90">
@@ -64,7 +64,7 @@ export default function PinnedTableDock() {
             </button>
             <button
               type="button"
-              onClick={unpin}
+              onClick={() => setPinnedMessage(null)}
               title={t('table.unpin')}
               aria-label={t('table.unpin')}
               className="inline-flex items-center gap-1 rounded-md border border-gray-600/80 bg-gray-800/60 px-2 py-1.5 text-xs text-gray-200 hover:bg-gray-700/80 transition-colors"
@@ -79,6 +79,7 @@ export default function PinnedTableDock() {
             collapsed ? 'grid-rows-[0fr]' : 'grid-rows-[1fr]'
           }`}
           aria-hidden={collapsed}
+          inert={collapsed}
         >
           <div className="min-h-0 overflow-hidden">
             <div
