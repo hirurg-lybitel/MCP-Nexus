@@ -31,7 +31,7 @@ import { getHoroscope } from '@/lib/openai/actions';
 import { useTokenStore } from '@/stores/useTokenStore';
 import { useMcpKeyStore } from '@/stores/useMcpKeyStore';
 import Link from 'next/link';
-import { Trash, Zap } from 'lucide-react';
+import { PanelsTopLeft, Trash } from 'lucide-react';
 import PromptArgsModal from './PromptArgsModal';
 import ConfirmDialog from './ConfirmDialog';
 import { McpPrompt } from '@/lib/mcp/client';
@@ -158,13 +158,14 @@ export default function GPTAssistant({ active }: { active: boolean }) {
   const toolsList = useMemo<Tool[]>(
     () => [
       ...hostTools,
-      ...mcpTools.map((t) => ({
-        name: t.function.name,
-        description: t.function.description ?? '',
-        inputSchema: t.function.parameters ?? {},
+      ...tools.map((tool) => ({
+        name: tool.name,
+        title: tool.title ?? tool.annotations?.title,
+        description: tool.description ?? '',
+        inputSchema: tool.inputSchema,
       })),
     ],
-    [hostTools, mcpTools]
+    [hostTools, tools]
   );
 
   const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -486,6 +487,7 @@ export default function GPTAssistant({ active }: { active: boolean }) {
             content: '',
             timestamp: time,
             toolName: name,
+            toolTitle: toolsList.find((tool) => tool.name === name)?.title,
             isUiMessage: true,
           };
 
@@ -578,6 +580,7 @@ export default function GPTAssistant({ active }: { active: boolean }) {
 
   return (
     <div className="flex h-full w-full min-w-0 overflow-hidden">
+      <h1 className="sr-only">{t('navigation.chat')}</h1>
       <PromptArgsModal
         isOpen={active && showArgsModal}
         onClose={() => setShowArgsModal(false)}
@@ -607,7 +610,7 @@ export default function GPTAssistant({ active }: { active: boolean }) {
       />
 
       <div className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="shrink-0 border-b border-gray-800 bg-gray-950/60">
+        <header className={`shrink-0 border-b border-slate-800/80 sm:border-transparent ${messages.length || domainContext.trim() ? '' : 'sm:hidden'}`}>
           <div className="mx-auto flex min-h-12 w-full max-w-4xl items-center gap-2 px-3 sm:px-6">
             <button
               type="button"
@@ -616,7 +619,7 @@ export default function GPTAssistant({ active }: { active: boolean }) {
               aria-haspopup="dialog"
               aria-expanded={mobile && mobileToolsOpen}
             >
-              <Zap className="size-4 text-blue-400" aria-hidden />
+              <PanelsTopLeft className="size-4 text-slate-300" aria-hidden />
               {t('tools.title')}
             </button>
             {domainContext.trim() && <p className="text-xs text-gray-400">{t('chat.userContextActive')}</p>}
@@ -624,7 +627,7 @@ export default function GPTAssistant({ active }: { active: boolean }) {
               <Button
                 variant="secondary"
                 size="xs"
-                className="ms-auto min-h-9"
+                className="ms-auto min-h-9 border-transparent! bg-transparent! text-slate-400! hover:bg-slate-800! hover:text-white!"
                 onClick={() => setShowClearConfirm(true)}
                 disabled={loading}
                 aria-label={t('chat.clearHistory')}

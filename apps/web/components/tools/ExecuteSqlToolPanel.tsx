@@ -9,6 +9,7 @@ import {
 import { useTranslations } from '@/lib/i18n/use-translations';
 
 interface ExecuteSqlToolPanelProps {
+  toolName: 'run_sql' | 'execute_sql';
   toolInput?: Record<string, unknown>;
   toolResult?: string;
   defaultExpanded?: boolean;
@@ -16,6 +17,7 @@ interface ExecuteSqlToolPanelProps {
 }
 
 export default function ExecuteSqlToolPanel({
+  toolName,
   toolInput,
   toolResult = '',
   defaultExpanded = false,
@@ -36,7 +38,7 @@ export default function ExecuteSqlToolPanel({
   if (parsed.kind === 'error') {
     return (
       <CollapsibleToolPanel
-        title={t('tools.firebird.executeSql.title')}
+        toolName={toolName}
         summary={
           <span className="text-red-400">{parsed.message}</span>
         }
@@ -67,7 +69,7 @@ export default function ExecuteSqlToolPanel({
 
   return (
     <CollapsibleToolPanel
-      title={t('tools.firebird.executeSql.title')}
+      toolName={toolName}
       summary={summaryParts.join(' · ')}
       defaultExpanded={defaultExpanded}
       expandable={Boolean(sql || columns.length > 0)}

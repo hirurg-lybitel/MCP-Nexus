@@ -1,7 +1,8 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { ChevronDown, Zap } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
+import { toolPresentation } from '@/lib/chat/tool-presentation';
 import { isFirebirdTool } from '@/lib/chat/firebird-tools';
 import { useTranslations } from '@/lib/i18n/use-translations';
 import ExecuteSqlToolPanel from './tools/ExecuteSqlToolPanel';
@@ -15,12 +16,6 @@ function prettifyJson(text: string): string {
   } catch {
     return text;
   }
-}
-
-function formatToolLabel(toolName: string): string {
-  return toolName
-    .replace(/_/g, ' ')
-    .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 function hasToolError(toolResult?: string): boolean {
@@ -42,6 +37,7 @@ function hasToolError(toolResult?: string): boolean {
 
 interface ToolCallPanelProps {
   toolName: string;
+  toolTitle?: string;
   toolInput?: Record<string, unknown>;
   toolResult?: string;
   developerMode?: boolean;
@@ -50,11 +46,13 @@ interface ToolCallPanelProps {
 
 function GenericToolCallPanel({
   toolName,
+  toolTitle,
   toolInput,
   toolResult,
 }: ToolCallPanelProps) {
   const [expanded, setExpanded] = useState(false);
   const { t } = useTranslations();
+  const { Icon, label } = toolPresentation(toolName, t, toolTitle);
   const hasDetails =
     (toolInput && Object.keys(toolInput).length > 0) ||
     Boolean(toolResult?.trim());
@@ -69,13 +67,13 @@ function GenericToolCallPanel({
         }`}
         aria-expanded={hasDetails ? expanded : undefined}
       >
-        <Zap className="w-4 h-4 shrink-0 text-yellow-400" />
-        <span className="text-xs font-semibold text-yellow-400 flex-1 min-w-0 truncate">
-          {t('tools.using', { tool: formatToolLabel(toolName) })}
+        <Icon className="size-4 shrink-0 text-slate-400" aria-hidden />
+        <span className="flex-1 min-w-0 truncate text-sm font-medium text-slate-200">
+          {t('tools.using', { tool: label })}
         </span>
         {hasDetails && (
           <ChevronDown
-            className={`w-4 h-4 shrink-0 text-yellow-400/80 transition-transform ${
+            className={`w-4 h-4 shrink-0 text-slate-400 transition-transform ${
               expanded ? 'rotate-180' : ''
             }`}
           />
@@ -112,6 +110,7 @@ function GenericToolCallPanel({
 
 export default function ToolCallPanel({
   toolName,
+  toolTitle,
   toolInput,
   toolResult,
   developerMode = false,
@@ -135,7 +134,7 @@ export default function ToolCallPanel({
     switch (toolName) {
     case 'run_sql':
     case 'execute_sql':
-      return <ExecuteSqlToolPanel {...panelProps} />;
+      return <ExecuteSqlToolPanel toolName={toolName} {...panelProps} />;
     case 'search_tables':
       return <SearchTablesToolPanel {...panelProps} />;
     case 'describe_table':
@@ -150,6 +149,7 @@ export default function ToolCallPanel({
   return (
     <GenericToolCallPanel
       toolName={toolName}
+      toolTitle={toolTitle}
       toolInput={toolInput}
       toolResult={toolResult}
       developerMode={developerMode}

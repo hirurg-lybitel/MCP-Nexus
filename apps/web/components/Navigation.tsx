@@ -26,19 +26,19 @@ export default function Navigation() {
   ];
 
   return (
-    <nav aria-label={t('navigation.menu')} className="bg-gray-900 shadow-md fixed top-0 left-0 right-0 z-50">
+    <nav aria-label={t('navigation.menu')} className="fixed inset-x-0 top-0 z-50 border-b border-slate-800 bg-slate-950">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex justify-between h-16">
+        <div className="flex h-[calc(4rem-1px)] justify-between">
           <div className="flex">
             <div className="shrink-0 flex items-center">
               <Link href="/" className="flex items-center">
-                <PackageOpen className="text-blue-500 mr-2" />
-                <span className="text-xl font-bold text-blue-500">
+                <PackageOpen className="me-2 size-5 text-blue-400" aria-hidden />
+                <span className="text-lg font-semibold tracking-tight text-slate-100">
                   {t('navigation.brand')}
                 </span>
               </Link>
             </div>
-            <div className="hidden sm:ml-6 sm:flex sm:space-x-8">
+            <div className="hidden sm:ms-8 sm:flex sm:gap-6">
               {navItems.map((item) => {
                 const isActive = pathname === item.href;
                 return (
@@ -48,8 +48,8 @@ export default function Navigation() {
                     aria-current={isActive ? 'page' : undefined}
                     className={`inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium ${
                       isActive
-                        ? 'border-blue-400 text-blue-500'
-                        : 'border-transparent text-gray-400 hover:border-gray-300 hover:text-gray-500 dark:text-gray-400 dark:hover:text-gray-300'
+                        ? 'border-blue-400 text-slate-100'
+                        : 'border-transparent text-slate-400 hover:text-slate-100'
                     }`}
                   >
                     {item.label}
@@ -59,12 +59,6 @@ export default function Navigation() {
             </div>
           </div>
           <div className="flex items-center gap-3">
-            <div className="content-center text-end hidden lg:block">
-              <h1 className="text-xl font-bold text-white">{t('navigation.title')}</h1>
-              <p className="text-sm text-gray-400">
-                {t('navigation.subtitle')}
-              </p>
-            </div>
             <LanguageSwitcher variant="dropdown" />
             <button
               type="button"

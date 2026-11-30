@@ -66,6 +66,41 @@
     "tableAboveFallback": "Дадзеныя прыведзены ў табліцы вышэй."
   },
   "tools": {
+    "names": {
+      "create_query_plan": "План запыту",
+      "present_query_result": "Табліца вынікаў",
+      "get_horoscope": "Гараскоп",
+      "run_sql": "SQL-запыт",
+      "execute_sql": "Выкананне SQL",
+      "list_tables": "Каталог табліц",
+      "search_tables": "Пошук табліц",
+      "describe_table": "Структура табліцы",
+      "get_trial_balance": "Абаротна-сальдавая ведамасць",
+      "get_account_card": "Картка рахунку",
+      "get_account_analysis": "Аналіз рахунку",
+      "get_journal_order": "Журнал-ордэр",
+      "get_balance": "Астатак на дату",
+      "get_account_saldo": "Сальда рахунку",
+      "get_analytics_balance": "Астаткі па аналітыцы",
+      "get_chart_of_accounts": "План рахункаў",
+      "find_account": "Пошук рахунку",
+      "find_counterparty": "Пошук контрагента",
+      "find_item": "Пошук наменклатуры",
+      "find_analytics_value": "Пошук значэння аналітыкі",
+      "find_document_type": "Пошук тыпу дакумента",
+      "get_documents": "Спіс дакументаў",
+      "get_document": "Картка дакумента",
+      "list_report_configs": "Захаваныя налады справаздач",
+      "run_report_config": "Справаздача паводле налад",
+      "get_humidity": "Вільготнасць паветра",
+      "get_current_temperature": "Тэмпература паветра",
+      "get_rain_probability": "Імавернасць дажджу"
+    },
+    "summaries": {
+      "create_query_plan": "Складае план атрымання даных для адказу.",
+      "present_query_result": "Паказвае даныя ў табліцы з фільтраваннем і сартаваннем.",
+      "get_horoscope": "Паказвае гараскоп паводле знака задыяка."
+    },
     "title": "Інструменты",
     "noTools": "Няма даступных інструментаў",
     "countOne": "{{count}} інструмент даступны",
@@ -154,6 +189,7 @@
     "you": "Вы"
   },
   "table": {
+    "rowCountFew": "{{count}} радкі",
     "noRows": "Радкоў не вярнута.",
     "rowCountOne": "{{count}} радок",
     "rowCountMany": "{{count}} радкоў",

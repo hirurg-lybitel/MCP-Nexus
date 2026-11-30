@@ -72,6 +72,7 @@ export interface Message {
   turnStatus?: ChatTurnStatus;
   turnErrorKey?: string;
   toolName?: string;
+  toolTitle?: string;
   toolInput?: Record<string, unknown>;
   toolResult?: string;
   isUiMessage?: boolean;
@@ -85,6 +86,7 @@ export interface Message {
 
 export interface Tool {
   name: string;
+  title?: string;
   description: string;
   inputSchema: Record<string, unknown>;
 }

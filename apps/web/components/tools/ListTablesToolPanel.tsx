@@ -34,7 +34,7 @@ export default function ListTablesToolPanel({
   if (parsed.kind === 'error') {
     return (
       <CollapsibleToolPanel
-        title={t('tools.firebird.listTables.title')}
+        toolName="list_tables"
         summary={
           <span className="text-red-400">{parsed.error}</span>
         }
@@ -58,7 +58,7 @@ export default function ListTablesToolPanel({
 
   return (
     <CollapsibleToolPanel
-      title={t('tools.firebird.listTables.title')}
+      toolName="list_tables"
       summary={summary}
       defaultExpanded={defaultExpanded}
       expandable={count > 0}

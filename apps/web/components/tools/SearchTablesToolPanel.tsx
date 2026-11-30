@@ -34,7 +34,7 @@ export default function SearchTablesToolPanel({
   if (parsed.kind === 'error') {
     return (
       <CollapsibleToolPanel
-        title={t('tools.firebird.searchTables.title')}
+        toolName="search_tables"
         summary={
           <span className="text-red-400">{parsed.error}</span>
         }
@@ -72,7 +72,7 @@ export default function SearchTablesToolPanel({
 
   return (
     <CollapsibleToolPanel
-      title={t('tools.firebird.searchTables.title')}
+      toolName="search_tables"
       summary={summary}
       defaultExpanded={defaultExpanded}
       expandable={count > 0}

@@ -66,6 +66,41 @@
     "tableAboveFallback": "Data is shown in the table above."
   },
   "tools": {
+    "names": {
+      "create_query_plan": "Query plan",
+      "present_query_result": "Results table",
+      "get_horoscope": "Horoscope",
+      "run_sql": "SQL query",
+      "execute_sql": "Execute SQL",
+      "list_tables": "Table catalog",
+      "search_tables": "Table search",
+      "describe_table": "Table structure",
+      "get_trial_balance": "Trial balance",
+      "get_account_card": "Account ledger",
+      "get_account_analysis": "Account analysis",
+      "get_journal_order": "Journal order",
+      "get_balance": "Balance on a date",
+      "get_account_saldo": "Account balance",
+      "get_analytics_balance": "Balances by dimension",
+      "get_chart_of_accounts": "Chart of accounts",
+      "find_account": "Find an account",
+      "find_counterparty": "Find a counterparty",
+      "find_item": "Find an item",
+      "find_analytics_value": "Find a dimension value",
+      "find_document_type": "Find a document type",
+      "get_documents": "Document list",
+      "get_document": "Document details",
+      "list_report_configs": "Saved report configurations",
+      "run_report_config": "Run a saved report",
+      "get_humidity": "Humidity",
+      "get_current_temperature": "Air temperature",
+      "get_rain_probability": "Chance of rain"
+    },
+    "summaries": {
+      "create_query_plan": "Plans how to retrieve the data for an answer.",
+      "present_query_result": "Displays results in a table you can filter and sort.",
+      "get_horoscope": "Shows a horoscope for a zodiac sign."
+    },
     "title": "Tools",
     "noTools": "No tools available",
     "countOne": "{{count}} tool available",
@@ -154,6 +189,7 @@
     "you": "You"
   },
   "table": {
+    "rowCountFew": "{{count}} rows",
     "noRows": "No rows returned.",
     "rowCountOne": "{{count}} row",
     "rowCountMany": "{{count}} rows",

@@ -1,11 +1,13 @@
 'use client';
 
 import { useState, type ReactNode } from 'react';
-import { ChevronDown, Zap } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
+import { toolPresentation } from '@/lib/chat/tool-presentation';
+import { useTranslations } from '@/lib/i18n/use-translations';
 import RawToolTranscript from './RawToolTranscript';
 
 interface CollapsibleToolPanelProps {
-  title: string;
+  toolName: string;
   summary: ReactNode;
   defaultExpanded?: boolean;
   children?: ReactNode;
@@ -20,7 +22,7 @@ interface CollapsibleToolPanelProps {
 }
 
 export default function CollapsibleToolPanel({
-  title,
+  toolName,
   summary,
   defaultExpanded = false,
   children,
@@ -33,6 +35,8 @@ export default function CollapsibleToolPanel({
   rawResultLabel = 'Result',
 }: CollapsibleToolPanelProps) {
   const [expanded, setExpanded] = useState(defaultExpanded);
+  const { t } = useTranslations();
+  const { Icon, label } = toolPresentation(toolName, t);
   const hasStructuredDetails = expandable && Boolean(children);
   const hasRawTranscript =
     developerMode &&
@@ -50,10 +54,10 @@ export default function CollapsibleToolPanel({
         }`}
         aria-expanded={hasDetails ? expanded : undefined}
       >
-        <Zap className="w-4 h-4 shrink-0 text-yellow-400 mt-0.5" />
+        <Icon className="mt-0.5 size-4 shrink-0 text-slate-400" aria-hidden />
         <span className="flex-1 min-w-0 space-y-0.5">
-          <span className="block text-xs font-semibold text-yellow-400 truncate">
-            {title}
+          <span className="block truncate text-sm font-medium text-slate-200">
+            {label}
           </span>
           <span className="block text-xs text-gray-300 leading-relaxed">
             {summary}
@@ -61,7 +65,7 @@ export default function CollapsibleToolPanel({
         </span>
         {hasDetails && (
           <ChevronDown
-            className={`w-4 h-4 shrink-0 text-yellow-400/80 transition-transform mt-0.5 ${
+            className={`w-4 h-4 shrink-0 text-slate-400 transition-transform mt-0.5 ${
               expanded ? 'rotate-180' : ''
             }`}
           />

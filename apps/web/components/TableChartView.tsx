@@ -1,14 +1,10 @@
 'use client';
 
 import { useMemo } from 'react';
-import type { TableColumn } from '@/types';
-import {
-  barChartScale,
-  chartValueToNumber,
-  type ChartSpec,
-} from '@/lib/chat/table-chart-detect';
-import { useLocaleStore } from '@/stores/useLocaleStore';
+import { barChartScale, chartValueToNumber, type ChartSpec } from '@/lib/chat/table-chart-detect';
+import { useTranslations } from '@/lib/i18n/use-translations';
 import { localeToBcp47 } from '@/lib/i18n/types';
+import type { TableColumn } from '@/types';
 
 interface TableChartViewProps {
   spec: Extract<ChartSpec, { chartable: true }>;
@@ -16,122 +12,58 @@ interface TableChartViewProps {
   rows: Record<string, unknown>[];
 }
 
-const BAR_HEIGHT = 28;
-const BAR_GAP = 6;
-const LABEL_WIDTH = 120;
-const CHART_PADDING = 8;
-const VIEW_WIDTH = 680;
-
-export default function TableChartView({
-  spec,
-  columns,
-  rows,
-}: TableChartViewProps) {
-  const locale = useLocaleStore((s) => s.locale);
-  const bcp47 = localeToBcp47(locale);
-
-  const labelCol = spec.labelKey
-    ? columns.find((c) => c.key === spec.labelKey)
-    : undefined;
-  const valueCol = columns.find((c) => c.key === spec.valueKey);
-
-  const points = useMemo(() => {
-    return rows.map((row, index) => {
-      const rawLabel = spec.labelKey
-        ? row[spec.labelKey]
-        : spec.useRowIndex
-          ? String(index + 1)
-          : '';
-      const label =
-        rawLabel == null || rawLabel === ''
-          ? `#${index + 1}`
-          : String(rawLabel);
-      const value = chartValueToNumber(row[spec.valueKey]);
-      return { label, value: Number.isFinite(value) ? value : 0 };
-    });
-  }, [rows, spec.labelKey, spec.useRowIndex, spec.valueKey]);
-
-  const { zero, bars } = barChartScale(points.map((point) => point.value), LABEL_WIDTH + 106, VIEW_WIDTH - 106);
-  const chartHeight =
-    points.length * BAR_HEIGHT + Math.max(0, points.length - 1) * BAR_GAP;
-
-  const numberFmt = useMemo(
-    () =>
-      new Intl.NumberFormat(bcp47, {
-        maximumFractionDigits: 2,
-      }),
-    [bcp47]
+export default function TableChartView({ spec, columns, rows }: TableChartViewProps) {
+  const { locale } = useTranslations();
+  const numberFormat = useMemo(
+    () => new Intl.NumberFormat(localeToBcp47(locale), { maximumFractionDigits: 6 }),
+    [locale]
   );
+  const points = useMemo(() => rows.map((row, index) => {
+    const category = spec.labelKey ? row[spec.labelKey] : String(index + 1);
+    const value = chartValueToNumber(row[spec.valueKey]);
+    return {
+      label: category == null || category === '' ? `#${index + 1}` : String(category),
+      value: Number.isFinite(value) ? value : null,
+    };
+  }), [rows, spec]);
 
-  if (points.length === 0) {
-    return null;
-  }
+  const { zero, bars } = barChartScale(points.map(({ value }) => value ?? 0), 0, 100);
+  const measure = columns.find((col) => col.key === spec.valueKey)?.label ?? spec.valueKey;
 
   return (
-    <div className="overflow-x-auto max-w-full min-w-0 rounded-lg border border-gray-600/80 bg-gray-900/60 p-3">
-      <svg
-        role="img"
-        aria-label={valueCol?.label ?? spec.valueKey}
-        width="100%"
-        height={chartHeight + CHART_PADDING * 2}
-        viewBox={`0 0 ${VIEW_WIDTH} ${chartHeight + CHART_PADDING * 2}`}
-        preserveAspectRatio="xMinYMid meet"
-        className="min-w-[20rem]"
-      >
-        <line x1={zero} x2={zero} y1={0} y2={chartHeight + CHART_PADDING * 2} className="stroke-gray-500" />
-        {points.map((point, index) => {
-          const y =
-            CHART_PADDING + index * (BAR_HEIGHT + BAR_GAP);
+    <figure aria-label={measure} className="@container rounded-xl border border-slate-700/70 bg-slate-950/35 px-3 py-4 sm:px-5">
+      <figcaption className="mb-2 text-sm font-medium text-slate-300">{measure}</figcaption>
+      <ul className="@md:grid @md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(7ch,max-content)] @md:gap-x-5">
+        {points.map(({ label, value }, index) => {
           const bar = bars[index]!;
-          const negative = point.value < 0;
-          const label = numberFmt.format(point.value);
-
+          const amount = value == null ? '—' : numberFormat.format(value);
           return (
-            <g key={`${point.label}-${index}`}>
-              <title>{point.label} — {point.value.toLocaleString(bcp47)}</title>
-              <text
-                x={0}
-                y={y + BAR_HEIGHT / 2}
-                dominantBaseline="middle"
-                className="fill-gray-400 text-[11px]"
-                style={{ fontSize: 11 }}
+            <li
+              key={`${label}-${index}`}
+              className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-b border-slate-700/35 py-3 last:border-0 @md:col-span-full @md:grid-cols-subgrid"
+            >
+              <span className="min-w-0 break-words text-sm leading-snug text-slate-200">{label}</span>
+              <span
+                aria-hidden="true"
+                className="relative col-span-2 row-start-2 h-5 @md:col-span-1 @md:col-start-2 @md:row-start-1"
               >
-                {truncateLabel(point.label, 18)}
-              </text>
-              <rect
-                x={bar.x}
-                y={y}
-                width={bar.width}
-                height={BAR_HEIGHT}
-                rx={3}
-                className={negative ? 'fill-amber-400/80' : 'fill-emerald-500/80'}
-              />
-              <text
-                x={bar.end + (negative ? -6 : 6)}
-                textAnchor={negative ? 'end' : 'start'}
-                y={y + BAR_HEIGHT / 2}
-                dominantBaseline="middle"
-                className="fill-gray-200 text-[11px] tabular-nums"
-                style={{ fontSize: 11 }}
-              >
-                {label.length > 16 ? point.value.toExponential(2) : label}
-              </text>
-            </g>
+                <span className="absolute inset-x-0 top-1/2 h-px bg-slate-700/65" />
+                <span
+                  className="absolute inset-y-0 w-px bg-slate-400/70"
+                  style={{ left: `${zero}%` }}
+                />
+                <span
+                  className={`absolute inset-y-1 rounded-sm ${value != null && value < 0 ? 'bg-amber-400/85' : 'bg-teal-400/85'}`}
+                  style={{ left: `${bar.x}%`, width: `${bar.width}%` }}
+                />
+              </span>
+              <span className="col-start-2 row-start-1 break-all text-right text-base font-semibold tabular-nums text-slate-50 @md:col-start-3" title={amount}>
+                {value != null && amount.length > 20 ? value.toExponential(3) : amount}
+              </span>
+            </li>
           );
         })}
-      </svg>
-      {valueCol && (
-        <p className="mt-2 text-[11px] text-gray-500 text-right">
-          {valueCol.label}
-        </p>
-      )}
-    </div>
+      </ul>
+    </figure>
   );
-}
-
-function truncateLabel(label: string, max: number): string {
-  if (label.length <= max) {
-    return label;
-  }
-  return `${label.slice(0, max - 1)}…`;
 }

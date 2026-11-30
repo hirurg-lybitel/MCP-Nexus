@@ -39,7 +39,7 @@ export default function DescribeTableToolPanel({
   if (parsed.kind === 'error') {
     return (
       <CollapsibleToolPanel
-        title={t('tools.firebird.describeTable.title')}
+        toolName="describe_table"
         summary={
           <span className="text-red-400">{parsed.error}</span>
         }
@@ -89,7 +89,7 @@ export default function DescribeTableToolPanel({
 
   return (
     <CollapsibleToolPanel
-      title={t('tools.firebird.describeTable.title')}
+      toolName="describe_table"
       summary={summary}
       defaultExpanded={defaultExpanded}
       expandable={colCount > 0}

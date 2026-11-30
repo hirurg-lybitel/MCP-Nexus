@@ -1,5 +1,5 @@
 import type { Locale } from './types';
-import { DEFAULT_LOCALE } from './types';
+import { DEFAULT_LOCALE, localeToBcp47 } from './types';
 import en from './messages/en.json';
 import ru from './messages/ru.json';
 import by from './messages/by.json';
@@ -10,6 +10,12 @@ const messagesByLocale: Record<Locale, MessageTree> = { en, ru, by };
 
 export function getMessages(locale: Locale): MessageTree {
   return messagesByLocale[locale] ?? messagesByLocale[DEFAULT_LOCALE];
+}
+
+export function formatRowCount(count: number, locale: Locale): string {
+  const form = new Intl.PluralRules(localeToBcp47(locale)).select(count);
+  const key = form === 'one' ? 'rowCountOne' : form === 'few' ? 'rowCountFew' : 'rowCountMany';
+  return translate(locale, 'table.' + key, { count: count.toLocaleString(localeToBcp47(locale)) });
 }
 
 function resolvePath(tree: MessageTree, key: string): string | undefined {

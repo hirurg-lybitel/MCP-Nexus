@@ -6,6 +6,7 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
+  ChartBar,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -15,14 +16,17 @@ import {
   Minimize2,
   Pin,
   PinOff,
+  Table2,
 } from 'lucide-react';
 import TableQueryChip from './TableQueryChip';
 import TableChartView from './TableChartView';
 import TableCellValue from './TableCellValue';
 import TableResultOverlay from './TableResultOverlay';
 import { detectChartSpec } from '@/lib/chat/table-chart-detect';
+import { cellKindFromFieldType, resolveDisplayKind } from '@/lib/chat/cell-format';
 import type { TableColumn, TableDisplayData } from '@/types';
 import { useTranslations } from '@/lib/i18n/use-translations';
+import { formatRowCount } from '@/lib/i18n/get-messages';
 import { useLocaleStore } from '@/stores/useLocaleStore';
 import { useChatStore } from '@/stores/useChatStore';
 import {
@@ -86,6 +90,19 @@ export default function DataTableView({
     () => mergeVisibleColumns(columns, hiddenColumns, showHiddenColumns),
     [columns, hiddenColumns, showHiddenColumns]
   );
+
+  const numericColumns = useMemo(() => new Set(visibleColumns.filter((column) => {
+    const schemaKind = cellKindFromFieldType(column.meta?.fieldType);
+    if (schemaKind) return schemaKind === 'integer' || schemaKind === 'decimal';
+    let hasNumber = false;
+    for (const row of rows) {
+      const kind = resolveDisplayKind(row[column.key], column.key, column.meta, column.label);
+      if (kind === 'null') continue;
+      if (kind !== 'integer' && kind !== 'decimal') return false;
+      hasNumber = true;
+    }
+    return hasNumber;
+  }).map((column) => column.key)), [rows, visibleColumns]);
 
   const showUiRowNumber = useMemo(
     () => shouldShowUiRowNumberColumn(rows.length, visibleColumns),
@@ -196,11 +213,11 @@ export default function DataTableView({
       displayColumns.length <= stretchThreshold;
 
     return (
-      <div className="space-y-2 w-full min-w-0 max-w-full">
+      <div className="w-full min-w-0 max-w-full space-y-3 sm:space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             {title && (
-              <h4 className="text-sm font-semibold text-emerald-400">{title}</h4>
+              <h3 className="text-lg font-semibold leading-snug tracking-tight text-slate-50 sm:text-xl">{title}</h3>
             )}
             {isPinned && (
               <span className="rounded border border-emerald-500/40 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-emerald-400">
@@ -212,9 +229,7 @@ export default function DataTableView({
             <div className="flex flex-wrap items-center justify-end gap-2">
               {meta?.rowCount != null && (
                 <span>
-                  {meta.rowCount === 1
-                    ? t('table.rowCountOne', { count: meta.rowCount })
-                    : t('table.rowCountMany', { count: meta.rowCount })}
+                  {formatRowCount(meta.rowCount, locale)}
                   {meta.truncated ? ` ${t('table.truncated')}` : ''}
                 </span>
               )}
@@ -299,27 +314,31 @@ export default function DataTableView({
         <TableQueryChip sql={sql} params={params} />
 
         {showChartTab && (
-          <div className="flex gap-1 rounded-md border border-gray-600/80 bg-gray-900/50 p-0.5 w-fit">
+          <div className="inline-flex gap-1 rounded-lg bg-slate-950/65 p-1">
             <button
               type="button"
               onClick={() => setViewMode('table')}
-              className={`px-2.5 py-1 text-xs rounded transition-colors ${
+              aria-pressed={viewMode === 'table'}
+              className={`inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
                 viewMode === 'table'
                   ? 'bg-gray-700 text-gray-100'
                   : 'text-gray-400 hover:text-gray-200'
               }`}
             >
+              <Table2 className="size-4" aria-hidden />
               {t('table.viewTable')}
             </button>
             <button
               type="button"
               onClick={() => setViewMode('chart')}
-              className={`px-2.5 py-1 text-xs rounded transition-colors ${
+              aria-pressed={viewMode === 'chart'}
+              className={`inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
                 viewMode === 'chart'
                   ? 'bg-gray-700 text-gray-100'
                   : 'text-gray-400 hover:text-gray-200'
               }`}
             >
+              <ChartBar className="size-4" aria-hidden />
               {t('table.viewChart')}
             </button>
           </div>
@@ -342,7 +361,7 @@ export default function DataTableView({
               className="w-full rounded-md border border-gray-600/80 bg-gray-900/70 px-3 py-1.5 text-sm text-gray-100 placeholder:text-gray-400"
             />
 
-            <div className="overflow-x-auto max-w-full min-w-0 rounded-lg border border-gray-600/80 shadow-inner bg-gray-900/60">
+            <div className="overflow-x-auto max-w-full min-w-0 rounded-lg border border-slate-700/70">
               <table
                 className={
                   stretchColumns
@@ -351,7 +370,7 @@ export default function DataTableView({
                 }
               >
                 <thead>
-                  <tr className="bg-gray-700/80 border-b border-gray-600">
+                  <tr className="border-b border-slate-700 bg-slate-800/80 text-xs">
                     {displayColumns.map((col) =>
                       isUiRowNumberColumn(col.key) ? (
                         <th
@@ -371,6 +390,7 @@ export default function DataTableView({
                           sort={sort}
                           onSort={handleSort}
                           stretch={stretchColumns}
+                          numeric={numericColumns.has(col.key)}
                         />
                       )
                     )}
@@ -392,8 +412,8 @@ export default function DataTableView({
                         key={rowIndex}
                         className={
                           rowIndex % 2 === 0
-                            ? 'bg-gray-800/40 hover:bg-gray-700/50'
-                            : 'bg-gray-800/20 hover:bg-gray-700/50'
+                            ? 'bg-slate-900/60 hover:bg-slate-800'
+                            : 'bg-slate-800/35 hover:bg-slate-800'
                         }
                       >
                         {displayColumns.map((col) => (
@@ -402,9 +422,9 @@ export default function DataTableView({
                             className={
                               isUiRowNumberColumn(col.key)
                                 ? 'px-2 py-2 text-gray-400 border-t border-gray-700/50 align-top text-center tabular-nums text-xs'
-                                : stretchColumns
-                                  ? 'px-3 py-2 text-gray-100 border-t border-gray-700/50 align-top whitespace-normal break-words'
-                                  : 'px-3 py-2 text-gray-100 border-t border-gray-700/50 align-top whitespace-normal break-words max-w-md'
+                                : `border-t border-slate-700/45 px-3 py-2.5 align-top break-words ${stretchColumns ? '' : 'max-w-md'} ${
+                                  numericColumns.has(col.key) ? 'text-right font-medium tabular-nums' : 'text-left'
+                                }`
                             }
                           >
                             {isUiRowNumberColumn(col.key) ? (
@@ -499,27 +519,27 @@ function SortableHeader({
   sort,
   onSort,
   stretch,
+  numeric,
 }: {
   col: TableColumn;
   sort: SortState | null;
   onSort: (key: string) => void;
   stretch: boolean;
+  numeric: boolean;
 }) {
   const active = sort?.columnKey === col.key;
   const direction = active ? sort?.direction : null;
 
   return (
     <th
-      className={
-        stretch
-          ? 'px-3 py-2.5 font-semibold text-gray-200 break-words'
-          : 'px-3 py-2.5 font-semibold text-gray-200 whitespace-nowrap sticky top-0'
-      }
+      scope="col"
+      aria-sort={active ? (direction === 'asc' ? 'ascending' : 'descending') : undefined}
+      className={`px-3 py-2.5 font-medium text-slate-300 ${stretch ? 'break-words' : 'sticky top-0 whitespace-nowrap'} ${numeric ? 'text-right' : 'text-left'}`}
     >
       <button
         type="button"
         onClick={() => onSort(col.key)}
-        className="inline-flex items-center gap-1 hover:text-white transition-colors max-w-full text-left"
+        className={`inline-flex max-w-full items-center gap-1 transition-colors hover:text-white ${numeric ? 'flex-row-reverse text-right' : 'text-left'}`}
       >
         <span className="truncate">{col.label}</span>
         {direction === 'asc' ? (

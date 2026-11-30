@@ -5,10 +5,11 @@ import { ChevronDown, PinOff } from 'lucide-react';
 import DataTableView from './DataTableView';
 import { CHAT_CONTENT_MAX_WIDTH } from '@/constants';
 import { useTranslations } from '@/lib/i18n/use-translations';
+import { formatRowCount } from '@/lib/i18n/get-messages';
 import { useChatStore } from '@/stores/useChatStore';
 
 export default function PinnedTableDock() {
-  const { t } = useTranslations();
+  const { t, locale } = useTranslations();
   const messageId = useChatStore((s) => s.pinnedMessageId);
   const data = useChatStore((s) => s.messages.find((message) => message.id === s.pinnedMessageId)?.tableData);
   const setPinnedMessage = useChatStore((s) => s.setPinnedMessage);
@@ -37,9 +38,7 @@ export default function PinnedTableDock() {
               {title}
             </span>
             <span className="text-xs text-gray-400 tabular-nums">
-              {rowCount === 1
-                ? t('table.rowCountOne', { count: rowCount })
-                : t('table.rowCountMany', { count: rowCount })}
+              {formatRowCount(rowCount, locale)}
             </span>
           </div>
           <div className="flex items-center gap-1">

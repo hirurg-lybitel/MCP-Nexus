@@ -73,24 +73,25 @@ export default function MessageItem({
         isUser ? "justify-end" : "justify-start"
       }`}
     >
-      {!isUser && (
-        <div className="size-7 sm:size-8 rounded-full bg-blue-600 flex items-center justify-center shrink-0">
-          <span className="text-white text-sm font-semibold">{t('message.ai')}</span>
+      {!isUser && !message.tableData && (
+        <div className="mt-1 grid size-6 shrink-0 place-items-center rounded-md border border-slate-700/70 text-[10px] font-semibold text-slate-400">
+          {t('message.ai')}
         </div>
       )}
 
       <div
-        className={`rounded-lg px-3 sm:px-4 min-w-0 break-words ${
-          hasBody ? "py-3" : "py-2"
-        } ${message.tableData || message.planData || isToolPanel ? "max-w-full flex-1" : "max-w-2xl"} ${
+        className={`min-w-0 break-words ${message.tableData || message.planData || isToolPanel ? "max-w-full flex-1" : "max-w-2xl"} ${
           isUser
-            ? "bg-blue-600 text-white rounded-br-none"
-            : "bg-gray-800 text-gray-100 rounded-bl-none"
+            ? "rounded-2xl rounded-br-md border border-slate-600/50 bg-slate-800 px-4 py-2.5 text-slate-100"
+            : message.tableData
+              ? "rounded-2xl border border-slate-700/75 bg-slate-900 p-4 text-slate-100 shadow-sm sm:p-6"
+              : "py-1 text-slate-200"
         }`}
       >
         {isToolPanel ? (
           <ToolCallPanel
             toolName={message.toolName!}
+            toolTitle={message.toolTitle}
             toolInput={message.toolInput}
             toolResult={message.toolResult}
             developerMode={developerMode}
@@ -164,18 +165,14 @@ export default function MessageItem({
             {message.usageMeta && !isUser && (
               <TurnUsageFooter meta={message.usageMeta} />
             )}
-            <time className="text-xs text-white/85 mt-2 block" dateTime={message.timestamp.toISOString()}>
+            <time className="mt-2 block text-xs tabular-nums text-slate-400" dateTime={message.timestamp.toISOString()}>
               {formatTime(message.timestamp)}
             </time>
           </>
         )}
       </div>
 
-      {isUser && (
-        <div className="hidden size-8 rounded-full bg-gray-700 sm:flex items-center justify-center shrink-0">
-          <span className="text-white text-sm font-semibold">{t('message.you')}</span>
-        </div>
-      )}
+      {isUser && <span className="sr-only">{t('message.you')}</span>}
     </div>
   );
 }

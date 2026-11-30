@@ -6,7 +6,7 @@ import type { TableDisplayData } from '@/types';
 import TableQueryChip from './TableQueryChip';
 import TableCellValue from './TableCellValue';
 import { useTranslations } from '@/lib/i18n/use-translations';
-import { useLocaleStore } from '@/stores/useLocaleStore';
+import { formatRowCount } from '@/lib/i18n/get-messages';
 import {
   copyTableTsv,
   downloadTableCsv,
@@ -17,8 +17,7 @@ interface ScalarResultViewProps {
 }
 
 export default function ScalarResultView({ data }: ScalarResultViewProps) {
-  const { t } = useTranslations();
-  const locale = useLocaleStore((s) => s.locale);
+  const { t, locale } = useTranslations();
   const [copyState, setCopyState] = useState<'idle' | 'success' | 'error'>(
     'idle'
   );
@@ -46,14 +45,12 @@ export default function ScalarResultView({ data }: ScalarResultViewProps) {
   return (
     <div className="space-y-2 w-full min-w-0 max-w-full">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <h4 className="text-sm font-semibold text-emerald-400">{displayTitle}</h4>
+        <h3 className="text-lg font-semibold tracking-tight text-slate-50 sm:text-xl">{displayTitle}</h3>
         <div className="flex flex-col items-end gap-1.5 text-xs text-gray-400 tabular-nums">
           <div className="flex flex-wrap items-center justify-end gap-2">
             {meta?.rowCount != null && (
               <span>
-                {meta.rowCount === 1
-                  ? t('table.rowCountOne', { count: meta.rowCount })
-                  : t('table.rowCountMany', { count: meta.rowCount })}
+                {formatRowCount(meta.rowCount, locale)}
                 {meta.truncated ? ` ${t('table.truncated')}` : ''}
               </span>
             )}

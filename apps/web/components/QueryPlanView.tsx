@@ -10,6 +10,7 @@ import {
   Loader2,
 } from 'lucide-react';
 import { useTranslations } from '@/lib/i18n/use-translations';
+import { toolPresentation } from '@/lib/chat/tool-presentation';
 
 interface QueryPlanViewProps {
   data: QueryPlanData;
@@ -47,8 +48,8 @@ export default function QueryPlanView({ data }: QueryPlanViewProps) {
     if (text) {
       return text;
     }
-    const tool = step.tool?.replace(/^functions\./i, '').replace(/_/g, ' ');
-    return tool || t('plan.step');
+    const tool = step.tool?.replace(/^functions\./i, '');
+    return tool ? toolPresentation(tool, t).label : t('plan.step');
   };
 
   if (steps.length === 0) {

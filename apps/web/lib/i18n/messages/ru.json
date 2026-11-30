@@ -66,6 +66,41 @@
     "tableAboveFallback": "Данные приведены в таблице выше."
   },
   "tools": {
+    "names": {
+      "create_query_plan": "План запроса",
+      "present_query_result": "Таблица результатов",
+      "get_horoscope": "Гороскоп",
+      "run_sql": "SQL-запрос",
+      "execute_sql": "Выполнение SQL",
+      "list_tables": "Каталог таблиц",
+      "search_tables": "Поиск таблиц",
+      "describe_table": "Структура таблицы",
+      "get_trial_balance": "Оборотно-сальдовая ведомость",
+      "get_account_card": "Карточка счёта",
+      "get_account_analysis": "Анализ счёта",
+      "get_journal_order": "Журнал-ордер",
+      "get_balance": "Остаток на дату",
+      "get_account_saldo": "Сальдо счёта",
+      "get_analytics_balance": "Остатки по аналитике",
+      "get_chart_of_accounts": "План счетов",
+      "find_account": "Поиск счёта",
+      "find_counterparty": "Поиск контрагента",
+      "find_item": "Поиск номенклатуры",
+      "find_analytics_value": "Поиск значения аналитики",
+      "find_document_type": "Поиск типа документа",
+      "get_documents": "Список документов",
+      "get_document": "Карточка документа",
+      "list_report_configs": "Сохранённые настройки отчётов",
+      "run_report_config": "Отчёт по настройке",
+      "get_humidity": "Влажность воздуха",
+      "get_current_temperature": "Температура воздуха",
+      "get_rain_probability": "Вероятность дождя"
+    },
+    "summaries": {
+      "create_query_plan": "Составляет план получения данных для ответа.",
+      "present_query_result": "Показывает данные в таблице с фильтрацией и сортировкой.",
+      "get_horoscope": "Показывает гороскоп по знаку зодиака."
+    },
     "title": "Инструменты",
     "noTools": "Нет доступных инструментов",
     "countOne": "{{count}} инструмент доступен",
@@ -154,6 +189,7 @@
     "you": "Вы"
   },
   "table": {
+    "rowCountFew": "{{count}} строки",
     "noRows": "Строк не возвращено.",
     "rowCountOne": "{{count}} строка",
     "rowCountMany": "{{count}} строк",

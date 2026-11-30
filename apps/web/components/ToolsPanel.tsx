@@ -1,10 +1,10 @@
 'use client';
 
-import { ChevronDown, DatabaseZap, X, Zap } from 'lucide-react';
+import { ChevronDown, PanelsTopLeft, X } from 'lucide-react';
 import { useState } from 'react';
 import ToolViewer from './ToolViewer';
 import Modal from './basic/Modal';
-import { GptFunctions } from '@/lib/openai/functions';
+import { toolPresentation } from '@/lib/chat/tool-presentation';
 import { useTranslations } from '@/lib/i18n/use-translations';
 import type { Tool } from '@/types';
 
@@ -22,26 +22,22 @@ export default function ToolsPanel({ tools, active, mobileOpen, onCloseMobile }:
 
   function renderTools(showLabels: boolean) {
     return (
-      <div className="flex-1 space-y-2 overflow-y-auto p-3">
+      <div className="flex-1 space-y-1 overflow-y-auto p-2">
         {tools.map((tool) => {
-          const hostTool = GptFunctions.some((item) => item.function.name === tool.name);
-          const Icon = hostTool ? Zap : DatabaseZap;
+          const { Icon, label } = toolPresentation(tool.name, t, tool.title);
           return (
             <button
               key={tool.name}
               type="button"
               onClick={() => setSelectedTool(tool)}
-              aria-label={tool.name}
-              title={showLabels ? undefined : tool.name}
-              className={'flex w-full gap-2 rounded-lg bg-gray-800 p-3 text-left hover:bg-gray-700 ' +
-                (showLabels ? 'items-start' : 'justify-center')}
+              aria-label={label}
+              title={showLabels ? undefined : label}
+              className={'group flex min-h-11 w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left text-slate-200 hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-blue-400 ' +
+                (showLabels ? '' : 'justify-center')}
             >
-              <Icon className="size-4 shrink-0 text-yellow-400" aria-hidden />
+              <Icon className="size-[18px] shrink-0 text-slate-400 group-hover:text-blue-300" strokeWidth={1.75} aria-hidden />
               {showLabels && (
-                <span className="min-w-0 space-y-1">
-                  <span className="block break-all text-xs font-semibold">{tool.name}</span>
-                  <span className="line-clamp-2 text-xs text-gray-400">{tool.description}</span>
-                </span>
+                <span className="min-w-0 break-words text-sm font-medium leading-snug">{label}</span>
               )}
             </button>
           );
@@ -68,7 +64,7 @@ export default function ToolsPanel({ tools, active, mobileOpen, onCloseMobile }:
           aria-label={t('tools.title')}
           title={t('tools.title')}
         >
-          <Zap className="size-4 shrink-0 text-blue-400" aria-hidden />
+          <PanelsTopLeft className="size-4 shrink-0 text-slate-300" aria-hidden />
           {expanded && t('tools.title')}
           <ChevronDown className={'size-3 shrink-0 transition-transform ' + (expanded ? '' : '-rotate-90')} aria-hidden />
         </button>
