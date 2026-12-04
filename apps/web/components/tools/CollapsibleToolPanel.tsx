@@ -44,12 +44,14 @@ export default function CollapsibleToolPanel({
       Boolean(toolResult?.trim()));
   const hasDetails = hasStructuredDetails || hasRawTranscript;
 
+  const Header = hasDetails ? 'button' : 'div';
+
   return (
     <div className="min-w-0 w-full">
-      <button
-        type="button"
-        onClick={() => hasDetails && setExpanded((v) => !v)}
-        className={`flex w-full items-start gap-2 text-left ${
+      <Header
+        type={hasDetails ? 'button' : undefined}
+        onClick={hasDetails ? () => setExpanded((v) => !v) : undefined}
+        className={`flex min-h-11 w-full items-start gap-2 text-left ${
           hasDetails ? 'cursor-pointer hover:opacity-90' : 'cursor-default'
         }`}
         aria-expanded={hasDetails ? expanded : undefined}
@@ -70,7 +72,7 @@ export default function CollapsibleToolPanel({
             }`}
           />
         )}
-      </button>
+      </Header>
 
       {hasDetails && expanded && (
         <div className="mt-2 ml-6 rounded-md border border-gray-600/80 bg-gray-900/70 p-2.5 text-xs min-w-0">

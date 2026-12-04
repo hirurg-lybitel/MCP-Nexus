@@ -26,7 +26,7 @@ export default function TableQueryChip({ sql, params }: TableQueryChipProps) {
       <button
         type="button"
         onClick={() => setExpanded((v) => !v)}
-        className="inline-flex items-center gap-1.5 text-xs text-emerald-400/90 hover:text-emerald-300 transition-colors"
+        className="inline-flex min-h-9 items-center gap-1.5 text-xs text-emerald-400/90 hover:text-emerald-300 transition-colors"
         aria-expanded={expanded}
       >
         <span className="font-medium">{t('table.queryLabel')}</span>
@@ -41,11 +41,11 @@ export default function TableQueryChip({ sql, params }: TableQueryChipProps) {
       </button>
       {expanded && (
         <div className="mt-1.5 space-y-1.5 min-w-0">
-          <pre className="overflow-x-auto max-h-48 rounded-md border border-gray-600/80 bg-gray-950/80 p-2 text-emerald-300/90 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words">
+          <pre className="overflow-x-auto max-h-48 rounded-md border border-gray-600/80 bg-gray-950/80 p-2 text-emerald-300/90 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words">
             {sql.trim()}
           </pre>
           {paramKeys.length > 0 && (
-            <p className="text-[11px] text-gray-500 font-mono break-words">
+            <p className="text-xs text-gray-500 font-mono break-words">
               {t('table.paramsLabel')}:{' '}
               {JSON.stringify(params, null, 0)}
             </p>

@@ -1,9 +1,11 @@
 'use client';
 
-import { Send, Square, X } from 'lucide-react';
+import { ArrowUp, Blocks, Square, X } from 'lucide-react';
 import type { Ref } from 'react';
 import { useTranslations } from '@/lib/i18n/use-translations';
 import Button from './basic/Button';
+
+const actionClass = 'chat-send grid size-11 shrink-0 place-items-center p-0!';
 
 interface InputAreaProps {
   disabled?: boolean;
@@ -14,12 +16,14 @@ interface InputAreaProps {
   onKeyDown?: (event: React.KeyboardEvent<HTMLTextAreaElement>) => void;
   onSendMessage: () => void;
   onClearMessage: () => void;
+  onOpenTools: () => void;
+  commandIndex?: number;
   onStop: () => void;
 }
 
 export default function InputArea({
   disabled = false, input, inputRef, loading, onChange,
-  onKeyDown, onSendMessage, onClearMessage, onStop,
+  onKeyDown, onSendMessage, onClearMessage, onStop, onOpenTools, commandIndex,
 }: InputAreaProps) {
   const { t } = useTranslations();
 
@@ -41,7 +45,13 @@ export default function InputArea({
       }}
     >
       <div className="chat-composer flex items-end gap-1.5 rounded-2xl p-1.5 sm:gap-2">
+        <button type="button" onClick={onOpenTools} aria-haspopup="dialog" className="composer-tools" aria-label={t('tools.title')} title={t('tools.title')}>
+          <Blocks size={19} aria-hidden /><span>{t('tools.title')}</span>
+        </button>
         <textarea
+          aria-autocomplete="list"
+          aria-controls={commandIndex != null ? 'prompt-commands' : undefined}
+          aria-activedescendant={commandIndex != null ? 'prompt-option-' + commandIndex : undefined}
           ref={inputRef}
           value={input}
           onChange={onChange}
@@ -68,16 +78,12 @@ export default function InputArea({
           <Button
             key="stop"
             type="button"
-            onClick={(event) => {
-              event.preventDefault();
-              onStop();
-            }}
-            variant="secondary"
-            size="sm"
-            className="flex min-h-10 shrink-0 items-center gap-1.5"
+            onClick={onStop}
+            aria-label={t('chat.stop')}
+            title={t('chat.stop')}
+            className={actionClass}
           >
-            <Square className="size-3.5" aria-hidden />
-            {t('chat.stop')}
+            <Square className="size-4 fill-current" aria-hidden />
           </Button>
         ) : (
           <Button
@@ -86,9 +92,9 @@ export default function InputArea({
             disabled={disabled || !input.trim()}
             aria-label={t('chat.send')}
             title={t('chat.send')}
-            className="chat-send grid size-10 shrink-0 place-items-center p-0!"
+            className={actionClass}
           >
-            <Send className="size-4" aria-hidden />
+            <ArrowUp className="size-5" aria-hidden />
           </Button>
         )}
       </div>

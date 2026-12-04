@@ -54,28 +54,32 @@ export default function QueryPlanView({ steps }: { steps: readonly PlanStep[] })
         />
       </button>
 
-      <ul id={listId} hidden={!expanded} className="space-y-0.5 border-t border-(--chat-plan-edge) px-2 py-2 sm:px-3">
-        {steps.map((step, index) => {
-          const status = step.status ?? 'pending';
-          const { icon: Icon, color } = stepPresentation[status];
-          const active = status === 'running';
-          const tool = step.tool?.replace(/^functions\./i, '');
-          const label = step.label?.trim() || (tool ? toolLabel(tool, t) : t('plan.step'));
+      <div id={listId} className="plan-steps" data-open={expanded} inert={!expanded} aria-hidden={!expanded}>
+        <div className="min-h-0 overflow-hidden">
+          <ul className="space-y-0.5 border-t border-(--chat-plan-edge) px-2 py-2 sm:px-3">
+            {steps.map((step, index) => {
+              const status = step.status ?? 'pending';
+              const { icon: Icon, color } = stepPresentation[status];
+              const active = status === 'running';
+              const tool = step.tool?.replace(/^functions\./i, '');
+              const label = step.label?.trim() || (tool ? toolLabel(tool, t) : t('plan.step'));
 
-          return (
-            <li
-              key={step.id ?? index}
-              className={`flex min-w-0 items-start gap-2.5 rounded-lg px-2 py-1.5 text-sm leading-5 ${active ? 'bg-blue-400/10 text-slate-100' : 'text-slate-300'}`}
-            >
-              <Icon aria-hidden="true" size={16} strokeWidth={1.75} className={`mt-0.5 shrink-0 ${color}`} />
-              <span className="min-w-0 [overflow-wrap:anywhere]">
-                <span className="sr-only">{t(`plan.status.${status}`)}{' '}</span>
-                {label}
-              </span>
-            </li>
-          );
-        })}
-      </ul>
+              return (
+                <li
+                  key={step.id ?? index}
+                  className={`flex min-w-0 items-start gap-2.5 rounded-lg px-2 py-1.5 text-sm leading-5 ${active ? 'bg-blue-400/10 text-slate-100' : 'text-slate-300'}`}
+                >
+                  <Icon aria-hidden="true" size={16} strokeWidth={1.75} className={`mt-0.5 shrink-0 ${color}`} />
+                  <span className="min-w-0 [overflow-wrap:anywhere]">
+                    <span className="sr-only">{t(`plan.status.${status}`)}{' '}</span>
+                    {label}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      </div>
     </div>
   );
 }

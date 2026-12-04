@@ -52,7 +52,7 @@ export default function PinnedTableDock() {
                 collapsed ? t('table.expandDock') : t('table.collapseDock')
               }
               aria-expanded={!collapsed}
-              className="inline-flex items-center justify-center rounded-md border border-gray-600/80 bg-gray-800/60 p-1.5 text-gray-200 hover:bg-gray-700/80 transition-[color,transform] duration-200 ease-in-out active:scale-95"
+              className="inline-flex size-11 items-center justify-center rounded-md border border-gray-600/80 bg-gray-800/60 p-1.5 text-gray-200 hover:bg-gray-700/80 transition-[color,transform] duration-200 ease-in-out active:scale-95"
             >
               <ChevronDown
                 className={`h-3.5 w-3.5 transition-transform duration-200 ease-in-out ${
@@ -66,7 +66,7 @@ export default function PinnedTableDock() {
               onClick={() => setPinnedMessage(null)}
               title={t('table.unpin')}
               aria-label={t('table.unpin')}
-              className="inline-flex items-center gap-1 rounded-md border border-gray-600/80 bg-gray-800/60 px-2 py-1.5 text-xs text-gray-200 hover:bg-gray-700/80 transition-colors"
+              className="inline-flex min-h-11 items-center gap-1 rounded-md border border-gray-600/80 bg-gray-800/60 px-2 py-1.5 text-xs text-gray-200 hover:bg-gray-700/80 transition-colors"
             >
               <PinOff className="h-3.5 w-3.5" aria-hidden />
               {t('table.unpin')}
@@ -74,7 +74,7 @@ export default function PinnedTableDock() {
           </div>
         </div>
         <div
-          className={`grid transition-[grid-template-rows] duration-300 ease-in-out ${
+          className={`grid transition-[grid-template-rows] duration-200 ease-out ${
             collapsed ? 'grid-rows-[0fr]' : 'grid-rows-[1fr]'
           }`}
           aria-hidden={collapsed}
@@ -82,7 +82,7 @@ export default function PinnedTableDock() {
         >
           <div className="min-h-0 overflow-hidden">
             <div
-              className={`mt-2 max-h-[min(40vh,28rem)] overflow-auto rounded-md border border-gray-700/60 bg-gray-950/40 p-2 transition-opacity duration-300 ease-in-out ${
+              className={`mt-2 max-h-[min(40vh,28rem)] overflow-auto rounded-md border border-gray-700/60 bg-gray-950/40 p-2 transition-opacity duration-200 ease-out ${
                 collapsed ? 'opacity-0' : 'opacity-100'
               }`}
             >

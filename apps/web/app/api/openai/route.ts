@@ -3,6 +3,7 @@ import {
   checkRateLimit,
   getClientRateLimitKey,
   isManagedLanWebRequest,
+  validateClientMcpAuth,
 } from '@/lib/mcp/auth';
 import { NextResponse } from 'next/server';
 
@@ -14,6 +15,11 @@ export async function POST(request: Request) {
   const rateLimitKey = `openai-proxy:${getClientRateLimitKey(request)}`;
   if (!checkRateLimit(rateLimitKey, RATE_LIMIT_MAX, RATE_LIMIT_WINDOW_MS)) {
     return NextResponse.json({ error: 'Too many requests' }, { status: 429 });
+  }
+
+  const access = validateClientMcpAuth(request.headers.get('authorization'), request.headers.get('x-api-key'));
+  if (!access.ok) {
+    return NextResponse.json({ error: access.error }, { status: access.status });
   }
 
   const openaiApiKey = process.env.OPENAI_API_KEY?.trim();
@@ -35,62 +41,30 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
   }
 
-  const payload = body as Record<string, unknown>;
-  if (isManagedLanWebRequest(request)) {
-    const project = process.env.OPENAI_PROJECT_KEY?.trim();
-    const upstream = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${openaiApiKey}`,
-        ...(project?.startsWith('proj_') ? { 'OpenAI-Project': project } : {}),
-      },
-      body: JSON.stringify({
-        ...GPT_MODEL_GENERAL,
-        messages: payload.messages,
-        tools: payload.tools,
-      }),
-      signal: request.signal,
-    });
-    if (upstream.status === 401 || upstream.status === 403) {
-      return NextResponse.json({ error: 'Server OpenAI credentials were rejected' }, { status: 502 });
-    }
-    return new Response(upstream.body, {
-      status: upstream.status,
-      headers: { 'Content-Type': upstream.headers.get('content-type') ?? 'application/json' },
-    });
-  }
-
-  const securityKey =
-    typeof payload.security_key === 'string' ? payload.security_key.trim() : '';
-
-  if (!securityKey) {
-    return NextResponse.json({ error: 'security_key is required' }, { status: 400 });
-  }
-
+  const { messages, tools } = body as Record<string, unknown>;
+  const params = { ...GPT_MODEL_GENERAL, messages, tools };
   const project = process.env.OPENAI_PROJECT_KEY?.trim();
-  const { security_key: _securityKey, ...chatParams } = payload;
+  const proxyKey = !isManagedLanWebRequest(request) && process.env.OPENAI_SECURITY_KEY?.trim();
+  const headers = new Headers({ 'Content-Type': 'application/json' });
+  if (!proxyKey) {
+    headers.set('Authorization', 'Bearer ' + openaiApiKey);
+    if (project?.startsWith('proj_')) headers.set('OpenAI-Project', project);
+  }
 
-  const upstream = await fetch(GPT_PROXY_URL, {
+  const upstream = await fetch(proxyKey ? GPT_PROXY_URL : 'https://api.openai.com/v1/chat/completions', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      ...chatParams,
-      security_key: securityKey,
-      openai_api_key: openaiApiKey,
-      ...(project ? { project } : {}),
-    }),
+    headers,
+    body: JSON.stringify(proxyKey
+      ? { ...params, security_key: proxyKey, openai_api_key: openaiApiKey, ...(project ? { project } : {}) }
+      : params),
     signal: request.signal,
   });
 
-  const contentType = upstream.headers.get('content-type');
-  const responseHeaders = new Headers();
-  if (contentType) {
-    responseHeaders.set('content-type', contentType);
+  if (upstream.status === 401 || upstream.status === 403) {
+    return NextResponse.json({ error: 'Server model credentials were rejected' }, { status: 502 });
   }
-
   return new Response(upstream.body, {
     status: upstream.status,
-    headers: responseHeaders,
+    headers: { 'Content-Type': upstream.headers.get('content-type') ?? 'application/json' },
   });
 }

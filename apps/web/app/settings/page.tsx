@@ -2,14 +2,12 @@
 
 import Button from '@/components/basic/Button';
 import Card from '@/components/basic/Card';
-import LanguageSwitcher from '@/components/LanguageSwitcher';
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { useDeveloperModeStore } from '@/stores/useDeveloperModeStore';
 import { useDomainContextStore } from '@/stores/useDomainContextStore';
 import { useMcpKeyStore } from '@/stores/useMcpKeyStore';
 import { useNotificationSettingsStore } from '@/stores/useNotificationSettingsStore';
-import { useTokenStore } from '@/stores/useTokenStore';
 import { MAX_DOMAIN_CONTEXT_CHARS } from '@/constants';
 import { useTranslations } from '@/lib/i18n/use-translations';
 import { localeToBcp47 } from '@/lib/i18n/types';
@@ -20,8 +18,23 @@ import {
   showAssistantCompleteNotification,
 } from '@/lib/notifications/assistant-complete';
 
+function observePermission(refresh: () => void) {
+  window.addEventListener('focus', refresh);
+  let status: PermissionStatus | undefined;
+  let active = true;
+  navigator.permissions?.query({ name: 'notifications' }).then(result => {
+    if (!active) return;
+    status = result;
+    status.addEventListener('change', refresh);
+  }).catch(() => undefined);
+  return () => {
+    active = false;
+    window.removeEventListener('focus', refresh);
+    status?.removeEventListener('change', refresh);
+  };
+}
+
 export default function SettingsPage() {
-  const { token, setToken, clearToken } = useTokenStore();
   const { developerMode, setDeveloperMode } = useDeveloperModeStore();
   const {
     completionNotificationsEnabled,
@@ -43,9 +56,11 @@ export default function SettingsPage() {
   const [mcpKeyInput, setMcpKeyInput] = useState(mcpKey);
   const [mcpError, setMcpError] = useState<string | null>(null);
   const [mcpSaving, setMcpSaving] = useState(false);
-  const [notificationPermission, setNotificationPermission] = useState<
-    NotificationPermission | 'unsupported'
-  >('default');
+  const notificationPermission = useSyncExternalStore(
+    observePermission,
+    () => 'Notification' in window ? Notification.permission : 'unsupported',
+    () => 'default'
+  );
   const [notificationTesting, setNotificationTesting] = useState(false);
   const numberLocale = localeToBcp47(locale);
 
@@ -65,14 +80,6 @@ export default function SettingsPage() {
     return () => controller.abort();
   }, []);
 
-  useEffect(() => {
-    if (typeof window === 'undefined' || !('Notification' in window)) {
-      setNotificationPermission('unsupported');
-      return;
-    }
-
-    setNotificationPermission(Notification.permission);
-  }, [completionNotificationsEnabled]);
 
   const handleVerifyMcpKey = useCallback(async () => {
     setMcpError(null);
@@ -121,7 +128,6 @@ export default function SettingsPage() {
 
     try {
       const permission = await requestNotificationPermission();
-      setNotificationPermission(permission);
 
       if (permission === 'granted') {
         playCompletionChime();
@@ -137,225 +143,199 @@ export default function SettingsPage() {
   }, [t]);
 
   return (
-    <div className="py-8 text-gray-100">
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
-        <h1 className="text-4xl font-bold text-white mb-2">{t('settings.title')}</h1>
-        <p className="text-gray-400 mb-8">
+    <div className="nx-page settings-page">
+      <div className="nx-page-inner">
+        <h1 className="page-title">{t('settings.title')}</h1>
+        <p className="page-intro">
           {t(managedAccess === false ? 'settings.subtitle' : 'settings.personalSubtitle')}
         </p>
 
-        <div className="space-y-6">
-          {managedAccess === false && <Card title={t('settings.openAiTitle')}>
-            <div className="space-y-4">
-              <p className="text-sm text-gray-400">
-                {t('settings.openAiDescription')}
-              </p>
-              <div className="flex flex-col gap-2">
-                <input
-                  type="password"
-                  value={token}
-                  onChange={(e) => setToken(e.target.value)}
-                  placeholder={t('settings.tokenPlaceholder')}
-                  className="w-full px-4 py-2 bg-gray-800 border border-gray-700 rounded-lg text-white focus:ring-2 focus:ring-blue-500 focus:outline-none placeholder:text-gray-600"
-                />
-                {token && (
-                  <Button
-                    variant="danger"
-                    size="sm"
-                    onClick={clearToken}
-                    className="w-fit"
-                  >
-                    {t('settings.removeToken')}
-                  </Button>
-                )}
+        <div className="settings-layout">
+          <nav className="settings-index" aria-label={t('navigation.settings')}>
+            {[(managedAccess === false ? ['mcp'] : []), ['domain', 'notifications'], (managedAccess ? ['session'] : []), ['developer']].flat().map((key) => (
+              <a key={key} href={'#' + key}>{t('settings.' + key + 'Title')}</a>
+            ))}
+          </nav>
+          <div className="min-w-0">
+            {managedAccess === false && <Card id="mcp" title={t('settings.mcpTitle')}>
+              <div className="space-y-4">
+                <p className="text-sm text-gray-400">
+                  {t('settings.mcpDescription')}
+                </p>
+                <div className="flex flex-col gap-2">
+                  <label htmlFor="mcp-key">{t('workspace.mcpKey')}</label>
+                  <input
+                    id="mcp-key"
+                    type="password"
+                    value={mcpKeyInput}
+                    aria-invalid={Boolean(mcpError)}
+                    aria-describedby={mcpError ? 'mcp-error' : undefined}
+                    onChange={(e) => {
+                      setMcpKeyInput(e.target.value);
+                      setMcpError(null);
+                      if (isValidated) {
+                        setValidated(false);
+                      }
+                    }}
+                    placeholder={t('settings.mcpPlaceholder')}
+                    className="w-full px-4 py-2 bg-gray-800 border border-gray-700 rounded-lg text-white focus:ring-2 focus:ring-blue-500 focus:outline-none placeholder:text-gray-600"
+                  />
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      size="sm"
+                      onClick={handleVerifyMcpKey}
+                      disabled={mcpSaving || !mcpKeyInput.trim()}
+                    >
+                      {mcpSaving ? t('settings.verifying') : t('settings.verifyAndSave')}
+                    </Button>
+                    {(mcpKey || isValidated) && (
+                      <Button
+                        variant="danger"
+                        size="sm"
+                        onClick={handleClearMcpKey}
+                      >
+                        {t('settings.removeKey')}
+                      </Button>
+                    )}
+                  </div>
+                  {isValidated && (
+                    <p className="text-sm text-green-400">
+                      {t('settings.mcpVerified')}
+                    </p>
+                  )}
+                  {mcpError && (
+                    <p id="mcp-error" role="alert" className="text-sm text-red-400">{mcpError}</p>
+                  )}
+                </div>
               </div>
-            </div>
-          </Card>}
+            </Card>}
 
-          {managedAccess === false && <Card title={t('settings.mcpTitle')}>
-            <div className="space-y-4">
-              <p className="text-sm text-gray-400">
-                {t('settings.mcpDescription')}
-              </p>
-              <div className="flex flex-col gap-2">
-                <input
-                  type="password"
-                  value={mcpKeyInput}
-                  onChange={(e) => {
-                    setMcpKeyInput(e.target.value);
-                    setMcpError(null);
-                    if (isValidated) {
-                      setValidated(false);
-                    }
-                  }}
-                  placeholder={t('settings.mcpPlaceholder')}
-                  className="w-full px-4 py-2 bg-gray-800 border border-gray-700 rounded-lg text-white focus:ring-2 focus:ring-blue-500 focus:outline-none placeholder:text-gray-600"
+            <Card id="domain" title={t('settings.domainTitle')}>
+              <div className="space-y-4">
+                <p className="text-sm text-gray-400">
+                  {t('settings.domainDescription')}{' '}
+                  <Link href="/chat" className="text-blue-400 hover:underline">
+                    {t('navigation.chat')}
+                  </Link>
+                  {t('settings.domainDescriptionEnd')}
+                </p>
+                <textarea aria-label={t('settings.domainTitle')}
+                  value={domainContext}
+                  onChange={(e) => setDomainContext(e.target.value)}
+                  placeholder={t('settings.domainPlaceholder')}
+                  rows={5}
+                  className="w-full px-4 py-2 bg-gray-800 border border-gray-700 rounded-lg text-white focus:ring-2 focus:ring-blue-500 focus:outline-none placeholder:text-gray-600 resize-y min-h-[160px]"
                 />
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    size="sm"
-                    onClick={handleVerifyMcpKey}
-                    disabled={mcpSaving || !mcpKeyInput.trim()}
+                <div className="flex flex-wrap items-center gap-3">
+                  <p
+                    className={`text-sm ${
+                      domainContext.length >= MAX_DOMAIN_CONTEXT_CHARS
+                        ? 'text-amber-400'
+                        : 'text-gray-500'
+                    }`}
                   >
-                    {mcpSaving ? t('settings.verifying') : t('settings.verifyAndSave')}
-                  </Button>
-                  {(mcpKey || isValidated) && (
+                    {t('settings.characters', {
+                      current: domainContext.length.toLocaleString(numberLocale),
+                      max: MAX_DOMAIN_CONTEXT_CHARS.toLocaleString(numberLocale),
+                    })}
+                  </p>
+                  {domainContext && (
                     <Button
                       variant="danger"
                       size="sm"
-                      onClick={handleClearMcpKey}
+                      onClick={clearDomainContext}
+                      className="w-fit"
                     >
-                      {t('settings.removeKey')}
+                      {t('settings.clear')}
                     </Button>
                   )}
                 </div>
-                {isValidated && (
-                  <p className="text-sm text-green-400">
-                    {t('settings.mcpVerified')}
-                  </p>
-                )}
-                {mcpError && (
-                  <p className="text-sm text-red-400">{mcpError}</p>
-                )}
               </div>
-            </div>
-          </Card>}
-
-          <Card title={t('settings.domainTitle')}>
-            <div className="space-y-4">
-              <p className="text-sm text-gray-400">
-                {t('settings.domainDescription')}{' '}
-                <Link href="/chat" className="text-blue-400 hover:underline">
-                  {t('navigation.chat')}
-                </Link>
-                {t('settings.domainDescriptionEnd')}
-              </p>
-              <textarea
-                value={domainContext}
-                onChange={(e) => setDomainContext(e.target.value)}
-                placeholder={t('settings.domainPlaceholder')}
-                rows={10}
-                className="w-full px-4 py-2 bg-gray-800 border border-gray-700 rounded-lg text-white focus:ring-2 focus:ring-blue-500 focus:outline-none placeholder:text-gray-600 resize-y min-h-[160px]"
-              />
-              <div className="flex flex-wrap items-center gap-3">
-                <p
-                  className={`text-sm ${
-                    domainContext.length >= MAX_DOMAIN_CONTEXT_CHARS
-                      ? 'text-amber-400'
-                      : 'text-gray-500'
-                  }`}
-                >
-                  {t('settings.characters', {
-                    current: domainContext.length.toLocaleString(numberLocale),
-                    max: MAX_DOMAIN_CONTEXT_CHARS.toLocaleString(numberLocale),
-                  })}
-                </p>
-                {domainContext && (
-                  <Button
-                    variant="danger"
-                    size="sm"
-                    onClick={clearDomainContext}
-                    className="w-fit"
-                  >
-                    {t('settings.clear')}
-                  </Button>
-                )}
-              </div>
-            </div>
-          </Card>
-
-          <Card title={t('settings.notificationsTitle')}>
-            <div className="space-y-4">
-              <p className="text-sm text-gray-400">
-                {t('settings.notificationsDescription')}
-              </p>
-              <label className="flex items-center gap-3 cursor-pointer w-fit">
-                <input
-                  type="checkbox"
-                  checked={completionNotificationsEnabled}
-                  onChange={(e) =>
-                    setCompletionNotificationsEnabled(e.target.checked)
-                  }
-                  className="h-4 w-4 rounded border-gray-600 bg-gray-800 text-blue-500 focus:ring-2 focus:ring-blue-500 focus:ring-offset-0 focus:ring-offset-gray-900"
-                />
-                <span className="text-sm text-gray-200">
-                  {t('settings.completionNotifications')}
-                </span>
-              </label>
-              <div className="flex flex-wrap items-center gap-3">
-                <Button
-                  size="sm"
-                  onClick={handleTestNotification}
-                  disabled={
-                    notificationTesting || notificationPermission === 'unsupported'
-                  }
-                >
-                  {notificationTesting
-                    ? t('settings.testingNotification')
-                    : t('settings.testNotification')}
-                </Button>
-                {notificationPermission === 'granted' && (
-                  <p className="text-sm text-green-400">
-                    {t('settings.notificationsPermissionGranted')}
-                  </p>
-                )}
-                {notificationPermission === 'default' && (
-                  <p className="text-sm text-gray-500">
-                    {t('settings.notificationsPermissionDefault')}
-                  </p>
-                )}
-                {notificationPermission === 'denied' && (
-                  <p className="text-sm text-amber-400">
-                    {t('settings.notificationsPermissionDenied')}
-                  </p>
-                )}
-                {notificationPermission === 'unsupported' && (
-                  <p className="text-sm text-gray-500">
-                    {t('settings.notificationsUnsupported')}
-                  </p>
-                )}
-              </div>
-            </div>
-          </Card>
-
-          {managedAccess && (
-            <Card title={t('settings.sessionTitle')}>
-              <p className="mb-4 text-sm text-gray-400">{t('settings.sessionDescription')}</p>
-              <form action="/logout" method="post">
-                <Button type="submit" variant="secondary" size="sm">
-                  {t('settings.signOut')}
-                </Button>
-              </form>
             </Card>
-          )}
 
-          <Card title={t('settings.developerTitle')}>
-            <div className="space-y-4">
-              <p className="text-sm text-gray-400">
-                {t('settings.developerDescription')}
-              </p>
-              <label className="flex items-center gap-3 cursor-pointer w-fit">
-                <input
-                  type="checkbox"
-                  checked={developerMode}
-                  onChange={(e) => setDeveloperMode(e.target.checked)}
-                  className="h-4 w-4 rounded border-gray-600 bg-gray-800 text-blue-500 focus:ring-2 focus:ring-blue-500 focus:ring-offset-0 focus:ring-offset-gray-900"
-                />
-                <span className="text-sm text-gray-200">{t('settings.developerMode')}</span>
-              </label>
-            </div>
-          </Card>
+            <Card id="notifications" title={t('settings.notificationsTitle')}>
+              <div className="space-y-4">
+                <p className="text-sm text-gray-400">
+                  {t('settings.notificationsDescription')}
+                </p>
+                <label className="flex items-center gap-3 cursor-pointer w-fit">
+                  <input
+                    type="checkbox"
+                    checked={completionNotificationsEnabled}
+                    onChange={(e) =>
+                      setCompletionNotificationsEnabled(e.target.checked)
+                    }
+                    className="h-4 w-4 rounded border-gray-600 bg-gray-800 text-blue-500 focus:ring-2 focus:ring-blue-500 focus:ring-offset-0 focus:ring-offset-gray-900"
+                  />
+                  <span className="text-sm text-gray-200">
+                    {t('settings.completionNotifications')}
+                  </span>
+                </label>
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button
+                    size="sm"
+                    onClick={handleTestNotification}
+                    disabled={
+                      notificationTesting || notificationPermission === 'unsupported'
+                    }
+                  >
+                    {notificationTesting
+                      ? t('settings.testingNotification')
+                      : t('settings.testNotification')}
+                  </Button>
+                  {notificationPermission === 'granted' && (
+                    <p className="text-sm text-green-400">
+                      {t('settings.notificationsPermissionGranted')}
+                    </p>
+                  )}
+                  {notificationPermission === 'default' && (
+                    <p className="text-sm text-gray-500">
+                      {t('settings.notificationsPermissionDefault')}
+                    </p>
+                  )}
+                  {notificationPermission === 'denied' && (
+                    <p className="text-sm text-amber-400">
+                      {t('settings.notificationsPermissionDenied')}
+                    </p>
+                  )}
+                  {notificationPermission === 'unsupported' && (
+                    <p className="text-sm text-gray-500">
+                      {t('settings.notificationsUnsupported')}
+                    </p>
+                  )}
+                </div>
+              </div>
+            </Card>
 
-          <Card title={t('settings.navTitle')}>
-            <div className="flex flex-wrap gap-3">
-              <Link href="/chat">
-                <Button>{t('settings.goToChat')}</Button>
-              </Link>
-              <Link href="/about">
-                <Button variant="secondary">{t('settings.about')}</Button>
-              </Link>
-            </div>
-          </Card>
+            {managedAccess && (
+              <Card id="session" title={t('settings.sessionTitle')}>
+                <p className="mb-4 text-sm text-gray-400">{t('settings.sessionDescription')}</p>
+                <form action="/logout" method="post">
+                  <Button type="submit" variant="secondary" size="sm">
+                    {t('settings.signOut')}
+                  </Button>
+                </form>
+              </Card>
+            )}
+
+            <Card id="developer" title={t('settings.developerTitle')}>
+              <div className="space-y-4">
+                <p className="text-sm text-gray-400">
+                  {t('settings.developerDescription')}
+                </p>
+                <label className="flex items-center gap-3 cursor-pointer w-fit">
+                  <input
+                    type="checkbox"
+                    checked={developerMode}
+                    onChange={(e) => setDeveloperMode(e.target.checked)}
+                    className="h-4 w-4 rounded border-gray-600 bg-gray-800 text-blue-500 focus:ring-2 focus:ring-blue-500 focus:ring-offset-0 focus:ring-offset-gray-900"
+                  />
+                  <span className="text-sm text-gray-200">{t('settings.developerMode')}</span>
+                </label>
+              </div>
+            </Card>
+
+          </div>
         </div>
       </div>
     </div>

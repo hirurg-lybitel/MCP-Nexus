@@ -632,7 +632,7 @@ Write-Host "UI:  http://127.0.0.1:4004" -ForegroundColor Green
 Write-Host "MCP: http://127.0.0.1:4005/mcp  (Authorization: Bearer <MCP_API_KEY>)" -ForegroundColor Green
 Write-Host "Ready: http://127.0.0.1:4005/ready"
 Write-Host ""
-Write-Host 'In UI Settings: paste MCP_API_KEY and OpenAI token, then Verify.'
+Write-Host 'For standalone web access, verify the MCP access key in Settings. The model uses the web server environment.'
 Write-Host 'Full guide: docs\deploy-remote-docker-stack.md'
 
 if (-not ($ready.ok -and $ready.firebird)) { exit 2 }

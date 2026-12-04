@@ -32,25 +32,25 @@ export default function RawToolTranscript({
 
   return (
     <div className="mt-3 pt-3 border-t border-gray-600/60 space-y-2 min-w-0">
-      <span className="text-gray-400 font-medium uppercase tracking-wide text-[10px]">
+      <span className="text-gray-400 font-medium uppercase tracking-wide text-xs">
         {sectionLabel}
       </span>
       {hasInput && (
         <div className="space-y-1 min-w-0">
-          <span className="text-gray-500 font-medium uppercase tracking-wide text-[10px]">
+          <span className="text-gray-500 font-medium uppercase tracking-wide text-xs">
             {inputLabel}
           </span>
-          <pre className="overflow-x-auto max-h-48 rounded bg-gray-950/80 p-2 text-gray-200 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words">
+          <pre className="overflow-x-auto max-h-48 rounded bg-gray-950/80 p-2 text-gray-200 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words">
             {prettifyJson(JSON.stringify(toolInput))}
           </pre>
         </div>
       )}
       {hasResult && (
         <div className="space-y-1 min-w-0">
-          <span className="text-gray-500 font-medium uppercase tracking-wide text-[10px]">
+          <span className="text-gray-500 font-medium uppercase tracking-wide text-xs">
             {resultLabel}
           </span>
-          <pre className="overflow-x-auto max-h-64 rounded bg-gray-950/80 p-2 text-gray-200 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words">
+          <pre className="overflow-x-auto max-h-64 rounded bg-gray-950/80 p-2 text-gray-200 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words">
             {prettifyJson(toolResult!)}
           </pre>
         </div>

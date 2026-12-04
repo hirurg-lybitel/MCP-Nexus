@@ -14,8 +14,6 @@
   },
   "chat": {
     "setupTitle": "Connect chat",
-    "openaiReady": "OpenAI token set",
-    "openaiMissing": "OpenAI token required",
     "mcpReady": "MCP tools connected",
     "mcpMissing": "Verified MCP key required for database tools",
     "mcpConnecting": "Connecting to MCP…",
@@ -33,7 +31,7 @@
     "requestStopped": "Request stopped.",
     "requestInterrupted": "Request interrupted when the page reloaded.",
     "requestFailed": "Could not get a reply. Try again.",
-    "requestAuth": "Access denied. Verify the OpenAI token in Settings.",
+    "requestAuth": "Chat access was denied. Check your MCP access.",
     "requestRateLimit": "Too many requests. Wait a moment and try again.",
     "retry": "Retry",
     "responseDetails": "Response details",
@@ -48,11 +46,6 @@
     "clearHistoryConfirmTitle": "Clear chat history?",
     "clearHistoryConfirmMessage": "This will remove all messages in this conversation. This action cannot be undone.",
     "clearHistoryConfirm": "Clear",
-    "tokenBannerLead": "To use the chat, you need to set",
-    "tokenBannerBold": "your personal access token",
-    "tokenBannerTail": "Go to",
-    "tokenBannerSettings": "Settings",
-    "tokenBannerEnd": "and enter your token in the OpenAI Configuration section.",
     "mcpBannerLead": "Database tools require a verified",
     "mcpBannerBold": "MCP access key",
     "mcpBannerTail": "Open",
@@ -63,7 +56,9 @@
     "errorPrefix": "Error: {{message}}",
     "noResponse": "No response",
     "callingTools": "Calling tools...",
-    "tableAboveFallback": "Data is shown in the table above."
+    "tableAboveFallback": "Data is shown in the table above.",
+    "modelUnavailable": "The model is unavailable. Ask your administrator to check the server configuration.",
+    "connectionCheckFailed": "Could not check the server connection. Reload this page."
   },
   "tools": {
     "names": {
@@ -244,15 +239,11 @@
   },
   "settings": {
     "title": "Settings",
-    "subtitle": "Configure access keys for OpenAI chat and MCP server connections.",
+    "subtitle": "Manage the MCP connection, response context and notifications.",
     "personalSubtitle": "Set your chat preferences and notifications.",
     "sessionTitle": "Web chat access",
     "sessionDescription": "The server manages the model and database connections.",
     "signOut": "Sign out",
-    "openAiTitle": "OpenAI Configuration",
-    "openAiDescription": "Enter your personal access token for the GPT proxy. It is saved locally in your browser session.",
-    "tokenPlaceholder": "Enter token (e.g. QgUSEaduJBT3B...)",
-    "removeToken": "Remove token",
     "mcpTitle": "MCP Access Key",
     "mcpDescription": "Enter the MCP server access key to unlock database tools in the chat. The key is verified against the server and saved locally after a successful check.",
     "mcpPlaceholder": "Enter MCP API key",
@@ -317,5 +308,21 @@
     "settings": "Settings",
     "goToChat": "Go to Chat",
     "home": "Home"
+  },
+  "workspace": {
+    "welcome": "What would you like to explore?",
+    "intro": "Ask about your accounts or start with an example below.",
+    "balances": "Account balances",
+    "activity": "Monthly turnover",
+    "documents": "Recent documents",
+    "balancesPrompt": "Show the account balances as of today.",
+    "activityPrompt": "Show the turnover for the last full month.",
+    "documentsPrompt": "Which documents were posted most recently?",
+    "findTool": "Find a tool",
+    "resultActions": "Result actions",
+    "mcpKey": "MCP access key",
+    "commands": "Commands",
+    "aboutIntro": "A workspace for asking questions about your accounting database. Explore the results as a table or chart.",
+    "noMatches": "No matches"
   }
 }

@@ -15,7 +15,6 @@ export const MCP_UPSTREAM_URL =
 export const WEB_EMBEDDED_MCP =
   process.env.WEB_EMBEDDED_MCP === '1' ||
   process.env.WEB_EMBEDDED_MCP === 'true';
-export const OPENAI_SECURITY_KEY = process.env.NEXT_PUBLIC_OPENAI_SECURITY_KEY;
 export const GPT_PROXY_URL = 'https://chatgpt-proxy.gdmn.app/openai';
 
 export type GPT_MODEL = {

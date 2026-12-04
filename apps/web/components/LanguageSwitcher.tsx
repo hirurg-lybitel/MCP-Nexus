@@ -1,11 +1,12 @@
 'use client';
 
-import { Check, Globe } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Check, ChevronDown, Globe } from 'lucide-react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import {
   LOCALE_LABELS,
   LOCALE_NAMES,
   LOCALES,
+  localeToBcp47,
   type Locale,
 } from '@/lib/i18n/types';
 import { useTranslations } from '@/lib/i18n/use-translations';
@@ -69,85 +70,104 @@ function LanguageDropdown({
   setLocale: (locale: Locale) => void;
   ariaLabel: string;
 }) {
-  const [open, setOpen] = useState(false);
-  const containerRef = useRef<HTMLDivElement>(null);
-
-  const close = useCallback(() => setOpen(false), []);
+  const menuId = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const [initialIndex, setInitialIndex] = useState<number | null>(null);
+  const open = initialIndex !== null;
 
   useEffect(() => {
-    if (!open) return;
+    if (initialIndex === null) return;
+    menu.current?.querySelectorAll('button')[initialIndex]?.focus();
 
-    const handlePointerDown = (event: MouseEvent) => {
-      if (
-        containerRef.current &&
-        !containerRef.current.contains(event.target as Node)
-      ) {
-        close();
-      }
-    };
+    function dismissOutside(event: PointerEvent) {
+      if (!root.current?.contains(event.target as Node)) setInitialIndex(null);
+    }
 
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        close();
-      }
-    };
+    document.addEventListener('pointerdown', dismissOutside);
+    return () => document.removeEventListener('pointerdown', dismissOutside);
+  }, [initialIndex]);
 
-    document.addEventListener('mousedown', handlePointerDown);
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [open, close]);
+  function closeAndRestoreFocus() {
+    setInitialIndex(null);
+    trigger.current?.focus();
+  }
 
-  const handleSelect = (code: Locale) => {
-    setLocale(code);
-    close();
-  };
+  function handleMenuKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === 'Escape' || (event.key === 'Tab' && event.shiftKey)) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeAndRestoreFocus();
+      return;
+    }
+
+    const items = Array.from(event.currentTarget.querySelectorAll('button'));
+    const index = items.findIndex((item) => item === document.activeElement);
+    const last = items.length - 1;
+    let next: number;
+    switch (event.key) {
+    case 'ArrowDown':
+      next = index === last ? 0 : index + 1;
+      break;
+    case 'ArrowUp':
+      next = index <= 0 ? last : index - 1;
+      break;
+    case 'Home':
+      next = 0;
+      break;
+    case 'End':
+      next = last;
+      break;
+    default:
+      return;
+    }
+    event.preventDefault();
+    items[next]?.focus();
+  }
 
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={root} className="locale-switcher" onBlur={(event) => {
+      if (!event.currentTarget.contains(event.relatedTarget)) setInitialIndex(null);
+    }}>
       <button
+        ref={trigger}
         type="button"
-        onClick={() => setOpen((prev) => !prev)}
-        className="inline-flex items-center gap-1.5 rounded-lg border border-gray-700 bg-gray-800/80 px-2.5 py-1.5 text-gray-300 transition-colors hover:bg-gray-700/80 hover:text-white"
-        aria-label={ariaLabel}
-        aria-expanded={open}
+        className="locale-control"
+        aria-label={ariaLabel + ' · ' + LOCALE_NAMES[locale]}
         aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        onClick={() => setInitialIndex(open ? null : LOCALES.indexOf(locale))}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            setInitialIndex(event.key === 'ArrowDown' ? 0 : LOCALES.length - 1);
+          }
+        }}
       >
-        <Globe className="h-4 w-4 shrink-0" aria-hidden />
-        <span className="text-xs font-semibold text-blue-400">
-          {LOCALE_LABELS[locale]}
-        </span>
+        <Globe size={16} aria-hidden />
+        <span>{LOCALE_LABELS[locale]}</span>
+        <ChevronDown className="locale-chevron" size={14} aria-hidden />
       </button>
-
       {open && (
-        <div
-          role="menu"
-          aria-label={ariaLabel}
-          className="absolute right-0 top-full z-50 mt-1 min-w-[10rem] overflow-hidden rounded-lg border border-gray-700 bg-gray-800 p-1 shadow-xl"
-        >
-          {LOCALES.map((code) => {
-            const active = locale === code;
-            return (
-              <button
-                key={code}
-                type="button"
-                role="menuitem"
-                aria-current={active ? 'true' : undefined}
-                onClick={() => handleSelect(code)}
-                className="flex w-full rounded-md items-center gap-2 px-3 py-2 text-left text-sm transition-colors hover:bg-gray-700/80"
-              >
-                <Check
-                  className={`h-4 w-4 shrink-0 ${active ? 'text-blue-400' : 'invisible'}`}
-                  aria-hidden
-                />
-                <span className={active ? 'text-white' : 'text-gray-300'}>
-                  {LOCALE_NAMES[code]}
-                </span>
-              </button>
-            );
-          })}
+        <div ref={menu} id={menuId} className="locale-menu" role="menu" aria-label={ariaLabel} onKeyDown={handleMenuKeyDown}>
+          {LOCALES.map((code) => (
+            <button
+              key={code}
+              type="button"
+              role="menuitemradio"
+              aria-checked={locale === code}
+              tabIndex={-1}
+              onClick={() => {
+                setLocale(code);
+                closeAndRestoreFocus();
+              }}
+            >
+              <span lang={localeToBcp47(code)}>{LOCALE_NAMES[code]}</span>
+              {locale === code && <Check size={16} aria-hidden />}
+            </button>
+          ))}
         </div>
       )}
     </div>

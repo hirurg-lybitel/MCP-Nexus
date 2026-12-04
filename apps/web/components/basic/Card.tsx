@@ -1,20 +1,17 @@
-interface CardProps {
-    children: React.ReactNode;
-    title?: string;
-    className?: string;
-  }
+import type { ReactNode } from 'react';
 
-export default function Card({ children, title, className = '' }: CardProps) {
+interface CardProps {
+  children: ReactNode;
+  title?: string;
+  className?: string;
+  id?: string;
+}
+
+export default function Card({ children, title, className = '', id }: CardProps) {
   return (
-    <div className={`bg-gray-900/40 backdrop-blur-sm rounded-xl p-6 border border-white/10 shadow-2xl ${className}`}>
-      {title && (
-        <h3 className="text-xl font-bold mb-4 text-white tracking-tight">
-          {title}
-        </h3>
-      )}
-      <div className="text-gray-400 leading-relaxed">
-        {children}
-      </div>
-    </div>
+    <section id={id} className={`section-card ${className}`}>
+      {title && <h2>{title}</h2>}
+      <div className="min-w-0 text-sm leading-relaxed text-slate-300">{children}</div>
+    </section>
   );
 }

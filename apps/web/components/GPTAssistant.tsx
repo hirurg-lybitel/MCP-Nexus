@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect, useMemo } from 'react';
 import { flushSync } from 'react-dom';
 import MessageList from './MessageList';
+import AnalysisGraphic from './AnalysisGraphic';
 import InputArea from './InputArea';
 import ToolsPanel from './ToolsPanel';
 import PinnedTableDock from './PinnedTableDock';
@@ -29,10 +30,9 @@ import { GptFunctionName, GptFunctions } from '@/lib/openai/functions';
 import { selectMcpToolsForQuestion } from '@/lib/agent/functions';
 import { Message, QueryPlanData, Tool } from '@/types';
 import { getHoroscope } from '@/lib/openai/actions';
-import { useTokenStore } from '@/stores/useTokenStore';
 import { useMcpKeyStore } from '@/stores/useMcpKeyStore';
 import Link from 'next/link';
-import { PanelsTopLeft, Trash } from 'lucide-react';
+import { ArrowUpRight, Trash } from 'lucide-react';
 import PromptArgsModal from './PromptArgsModal';
 import ConfirmDialog from './ConfirmDialog';
 import { McpPrompt } from '@/lib/mcp/client';
@@ -50,7 +50,6 @@ import { useDomainContextStore } from '@/stores/useDomainContextStore';
 import { useLocaleStore } from '@/stores/useLocaleStore';
 import { useNotificationSettingsStore } from '@/stores/useNotificationSettingsStore';
 import { useChatStorageFailure, useChatStore } from '@/stores/useChatStore';
-import useMobileLayout from './basic/useMobileLayout';
 import { useTranslations } from '@/lib/i18n/use-translations';
 import { notifyTurnCompleteIfBackground } from '@/lib/notifications/notify-turn-complete';
 import { useNotificationPermissionOnOpen } from '@/lib/notifications/use-notification-permission-on-open';
@@ -82,8 +81,7 @@ export default function GPTAssistant({ active }: { active: boolean }) {
   const storageFailed = useChatStorageFailure((state) => state.failed);
   const [ready, setReady] = useState(false);
   const [promptError, setPromptError] = useState<string | null>(null);
-  const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
-  const mobile = useMobileLayout();
+  const [toolsOpen, setToolsOpen] = useState(false);
   const activeTurn = useRef<{ id: string; controller: AbortController } | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const pendingMessage = messages.find((message) => message.turnStatus === 'pending');
@@ -93,9 +91,12 @@ export default function GPTAssistant({ active }: { active: boolean }) {
     void Promise.resolve(useChatStore.persist.rehydrate()).then(() => setReady(true));
   }, []);
 
-  useEffect(() => {
-    if (!active || !mobile) setMobileToolsOpen(false);
-  }, [active, mobile]);
+  // Dismiss the catalogue when the persistent chat workspace leaves the screen.
+  const [wasActive, setWasActive] = useState(active);
+  if (wasActive !== active) {
+    setWasActive(active);
+    if (!active) setToolsOpen(false);
+  }
 
   const [showCommandMenu, setShowCommandMenu] = useState(false);
   const [commandFilter, setCommandFilter] = useState('');
@@ -104,7 +105,6 @@ export default function GPTAssistant({ active }: { active: boolean }) {
   const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [selectedPrompt, setSelectedPrompt] = useState<McpPrompt | null>(null);
 
-  const { token } = useTokenStore();
   const { mcpKey, isValidated } = useMcpKeyStore();
   const { domainContext } = useDomainContextStore();
   const locale = useLocaleStore((s) => s.locale);
@@ -121,14 +121,15 @@ export default function GPTAssistant({ active }: { active: boolean }) {
     isConnecting,
     authRequired: mcpAuthRequired,
     mcpKeyVerified,
-    managedOpenAi,
+    access,
+    accessCheckFailed,
     callTool,
     getPrompt,
     instructions: mcpInstructions,
     error: mcpError,
   } = useMcpAdapter();
-  const openAiReady = managedOpenAi || Boolean(token);
-  const canAsk = openAiReady && (!managedOpenAi || isConnected);
+  const mcpKeyMissing = mcpAuthRequired === true && !mcpKeyVerified;
+  const canAsk = Boolean(access?.openAiConfigured && !mcpKeyMissing && (!access.managed || isConnected));
 
   const filteredPrompts = useMemo(() => {
     return prompts.filter((p) =>
@@ -457,8 +458,11 @@ export default function GPTAssistant({ active }: { active: boolean }) {
         };
         const response = await fetch('/api/openai', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...request, ...(managedOpenAi ? {} : { security_key: token }) }),
+          headers: {
+            'Content-Type': 'application/json',
+            ...(mcpAuthRequired && mcpKeyVerified ? { Authorization: 'Bearer ' + mcpKey } : {}),
+          },
+          body: JSON.stringify(request),
           signal,
         });
         if (!response.ok) {
@@ -466,6 +470,7 @@ export default function GPTAssistant({ active }: { active: boolean }) {
             window.location.reload();
           }
           if (response.status === 401 || response.status === 403) throw new ChatRequestError('chat.requestAuth');
+          if (response.status === 502 || response.status === 503) throw new ChatRequestError('chat.modelUnavailable');
           if (response.status === 429) throw new ChatRequestError('chat.requestRateLimit');
           throw new ChatRequestError('chat.requestFailed');
         }
@@ -607,8 +612,24 @@ export default function GPTAssistant({ active }: { active: boolean }) {
     }
   }
 
-  const mcpKeyMissing = mcpAuthRequired && !mcpKeyVerified;
-  const showSetup = ready && (!canAsk || mcpKeyMissing || Boolean(mcpError));
+  const showSetup = ready && (accessCheckFailed || (access !== null && (!canAsk || Boolean(mcpError))));
+
+  const welcome = ready && messages.length === 0;
+  const setupNotice = showSetup && (
+    <section aria-label={t('chat.setupTitle')} className="rounded-xl border border-blue-500/30 bg-blue-950/45 p-4 text-sm">
+      <h2 className="mb-2 font-semibold text-blue-100">{t('chat.setupTitle')}</h2>
+      <ul className="mb-3 space-y-1 text-gray-200">
+        {accessCheckFailed && <li>{t('chat.connectionCheckFailed')}</li>}
+        {access && !access.openAiConfigured && <li>{t('chat.modelUnavailable')}</li>}
+        {access && <li>{t(isConnected ? 'chat.mcpReady' : mcpKeyMissing ? 'chat.mcpMissing' : isConnecting || !mcpError ? 'chat.mcpConnecting' : 'chat.mcpUnavailable')}</li>}
+      </ul>
+      {mcpKeyMissing && (
+        <Link href="/settings" className="inline-flex min-h-9 items-center rounded-lg border border-blue-400/50 px-3 font-semibold text-blue-200 hover:bg-blue-500/20">
+          {t('chat.openSettings')}
+        </Link>
+      )}
+    </section>
+  );
 
   return (
     <div className="flex h-full w-full min-w-0 overflow-hidden">
@@ -634,26 +655,11 @@ export default function GPTAssistant({ active }: { active: boolean }) {
         confirmDisabled={loading}
       />
 
-      <ToolsPanel
-        tools={toolsList}
-        active={active}
-        mobileOpen={mobile && mobileToolsOpen}
-        onCloseMobile={() => setMobileToolsOpen(false)}
-      />
+      {active && toolsOpen && <ToolsPanel tools={toolsList} onClose={() => setToolsOpen(false)} />}
 
-      <div className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden">
-        <header className={`shrink-0 border-b border-slate-800/80 sm:border-transparent ${messages.length || domainContext.trim() ? '' : 'sm:hidden'}`}>
+      <div className={'chat-main relative flex h-full min-w-0 flex-1 flex-col ' + (welcome ? 'is-welcome' : '')}>
+        {(messages.length > 0 || domainContext.trim()) && <header className="shrink-0">
           <div className="mx-auto flex min-h-12 w-full max-w-4xl items-center gap-2 px-3 sm:px-6">
-            <button
-              type="button"
-              onClick={() => setMobileToolsOpen(true)}
-              className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-gray-700 px-2.5 text-sm text-gray-200 sm:hidden"
-              aria-haspopup="dialog"
-              aria-expanded={mobile && mobileToolsOpen}
-            >
-              <PanelsTopLeft className="size-4 text-slate-300" aria-hidden />
-              {t('tools.title')}
-            </button>
             {domainContext.trim() && <p className="text-xs text-gray-400">{t('chat.userContextActive')}</p>}
             {messages.length > 0 && (
               <Button
@@ -669,7 +675,7 @@ export default function GPTAssistant({ active }: { active: boolean }) {
               </Button>
             )}
           </div>
-        </header>
+        </header>}
 
         <PinnedTableDock />
 
@@ -681,19 +687,8 @@ export default function GPTAssistant({ active }: { active: boolean }) {
           onRetry={canAsk ? (message) => void runTurn(message, true) : undefined}
           onSuggestFollowUp={handleSuggestFollowUp}
         >
-          {showSetup && (
-            <section aria-label={t('chat.setupTitle')} className="rounded-xl border border-blue-500/30 bg-blue-950/45 p-4 text-sm">
-              <h2 className="mb-2 font-semibold text-blue-100">{t('chat.setupTitle')}</h2>
-              <ul className="mb-3 space-y-1 text-gray-200">
-                <li>{t(openAiReady ? 'chat.openaiReady' : 'chat.openaiMissing')}</li>
-                <li>{t(isConnected ? 'chat.mcpReady' : mcpKeyMissing ? 'chat.mcpMissing' : isConnecting || !mcpError ? 'chat.mcpConnecting' : 'chat.mcpUnavailable')}</li>
-              </ul>
-              <Link href="/settings" className="inline-flex min-h-9 items-center rounded-lg border border-blue-400/50 px-3 font-semibold text-blue-200 hover:bg-blue-500/20">
-                {t('chat.openSettings')}
-              </Link>
-            </section>
-          )}
-          {storageFailed && (
+          {!welcome && setupNotice}
+          {!welcome && storageFailed && (
             <p role="status" className="rounded-lg border border-amber-500/40 bg-amber-950/60 px-3 py-2 text-sm text-amber-100">
               {t('chat.storageWarning')}
             </p>
@@ -701,48 +696,72 @@ export default function GPTAssistant({ active }: { active: boolean }) {
         </MessageList>
 
         <div
-          className={`relative mx-auto w-full ${CHAT_CONTENT_MAX_WIDTH} min-w-0 shrink-0 px-3 sm:px-6`}
+          className={`composer-dock relative mx-auto w-full ${CHAT_CONTENT_MAX_WIDTH} min-w-0 shrink-0 px-3 sm:px-6`}
         >
-          {showCommandMenu && filteredPrompts.length > 0 && (
-            <div
-              aria-label="command-menu"
-              className="absolute bottom-full left-0 right-0 mb-2 max-h-[min(24rem,45dvh)] overflow-auto rounded-lg border border-gray-700 bg-gray-800 shadow-xl z-50 p-1"
-            >
-              {filteredPrompts.map((prompt, index) => (
-                <button
-                  key={prompt.name}
-                  type="button"
-                  className={`w-full text-left rounded-md px-4 py-2.5 flex flex-col gap-0.5 transition-colors ${
-                    index === selectedPromptIndex
-                      ? 'bg-gray-700 text-white'
-                      : 'hover:bg-gray-700/80'
-                  }`}
-                  onClick={() => handleSelectPrompt(prompt)}
-                >
-                  <span className="font-medium text-white text-sm">
-                    {prompt.name}
-                  </span>
-                  {prompt.description && (
-                    <span className="text-xs text-gray-400">
-                      {prompt.description}
+          {welcome && <>
+            <section className="welcome-hero">
+              <div><h2>{t('workspace.welcome')}</h2>{!showSetup && <p>{t('workspace.intro')}</p>}</div>
+              <AnalysisGraphic />
+            </section>
+            {setupNotice}
+            {storageFailed && <p role="status" className="text-sm text-amber-200">{t('chat.storageWarning')}</p>}
+          </>}
+          <div className="relative">
+            {showCommandMenu && filteredPrompts.length > 0 && (
+              <div
+                role="listbox"
+                id="prompt-commands"
+                aria-label={t('workspace.commands')}
+                className="absolute bottom-full left-0 right-0 mb-2 max-h-[min(24rem,45dvh)] overflow-auto rounded-lg border border-gray-700 bg-gray-800 shadow-xl z-50 p-1"
+              >
+                {filteredPrompts.map((prompt, index) => (
+                  <button
+                    key={prompt.name}
+                    role="option"
+                    id={'prompt-option-' + index}
+                    aria-selected={index === selectedPromptIndex}
+                    type="button"
+                    className={`w-full text-left rounded-md px-4 py-2.5 flex flex-col gap-0.5 transition-colors ${
+                      index === selectedPromptIndex
+                        ? 'bg-gray-700 text-white'
+                        : 'hover:bg-gray-700/80'
+                    }`}
+                    onClick={() => handleSelectPrompt(prompt)}
+                  >
+                    <span className="font-medium text-white text-sm">
+                      {prompt.name}
                     </span>
-                  )}
-                </button>
-              ))}
-            </div>
-          )}
-          {promptError && <p role="alert" className="pt-2 text-sm text-red-300">{t(promptError)}</p>}
-          <InputArea
-            inputRef={inputRef}
-            input={input}
-            onChange={handleInputChange}
-            onKeyDown={handleInputKeyDown}
-            loading={loading}
-            disabled={!ready || !canAsk}
-            onSendMessage={handleSendMessage}
-            onClearMessage={() => { setInput(''); setShowCommandMenu(false); inputRef.current?.focus(); }}
-            onStop={handleStop}
-          />
+                    {prompt.description && (
+                      <span className="text-xs text-gray-400">
+                        {prompt.description}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+            {promptError && <p role="alert" className="pt-2 text-sm text-red-300">{t(promptError)}</p>}
+            <InputArea
+              inputRef={inputRef}
+              input={input}
+              onChange={handleInputChange}
+              onKeyDown={handleInputKeyDown}
+              loading={loading}
+              disabled={!ready || !canAsk}
+              onSendMessage={handleSendMessage}
+              onClearMessage={() => { setInput(''); setShowCommandMenu(false); inputRef.current?.focus(); }}
+              onOpenTools={() => setToolsOpen(true)}
+              commandIndex={showCommandMenu && filteredPrompts.length ? selectedPromptIndex : undefined}
+              onStop={handleStop}
+            />
+          </div>
+          {welcome && canAsk && <div className="welcome-prompts" hidden={Boolean(input)}>
+            {['balances', 'activity', 'documents'].map((key) => (
+              <button type="button" key={key} onClick={() => handleSuggestFollowUp(t('workspace.' + key + 'Prompt'))}>
+                {t('workspace.' + key)}<ArrowUpRight size={15} aria-hidden />
+              </button>
+            ))}
+          </div>}
         </div>
       </div>
     </div>

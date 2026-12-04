@@ -1,6 +1,6 @@
 'use client';
 
-import { Menu, PackageOpen, X } from 'lucide-react';
+import { Menu, X } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import LanguageSwitcher from './LanguageSwitcher';
@@ -12,12 +12,11 @@ import useMobileLayout from './basic/useMobileLayout';
 export default function Navigation() {
   const pathname = usePathname();
   const { t } = useTranslations();
-  const [menuOpen, setMenuOpen] = useState(false);
   const mobile = useMobileLayout();
-
   useEffect(() => {
-    setMenuOpen(false);
-  }, [mobile, pathname]);
+    const page = pathname.slice(1);
+    if (['chat', 'about', 'settings'].includes(page)) document.title = t('navigation.' + page) + ' · MCP Nexus';
+  }, [pathname, t]);
 
   const navItems = [
     { href: '/chat', label: t('navigation.chat') },
@@ -26,19 +25,19 @@ export default function Navigation() {
   ];
 
   return (
-    <nav aria-label={t('navigation.menu')} className="fixed inset-x-0 top-0 z-50 border-b border-slate-800 bg-slate-950">
+    <nav aria-label={t('navigation.menu')} className="nx-nav fixed inset-x-0 top-0 z-50">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex h-[calc(4rem-1px)] justify-between">
           <div className="flex">
             <div className="shrink-0 flex items-center">
-              <Link href="/" className="flex items-center">
-                <PackageOpen className="me-2 size-5 text-blue-400" aria-hidden />
+              <Link href="/chat" className="flex items-center">
+                <span className="nx-logo" aria-hidden />
                 <span className="text-lg font-semibold tracking-tight text-slate-100">
                   {t('navigation.brand')}
                 </span>
               </Link>
             </div>
-            <div className="hidden sm:ms-8 sm:flex sm:gap-6">
+            <div className="hidden sm:ms-8 sm:flex sm:items-center sm:gap-1">
               {navItems.map((item) => {
                 const isActive = pathname === item.href;
                 return (
@@ -46,12 +45,7 @@ export default function Navigation() {
                     key={item.href}
                     href={item.href}
                     aria-current={isActive ? 'page' : undefined}
-                    className={`inline-flex items-center px-1 pt-1 border-b-2 text-sm font-medium ${
-                      isActive
-                        ? 'border-blue-400 text-slate-100'
-                        : 'border-transparent text-slate-400 hover:text-slate-100'
-                    }`}
-                  >
+                    className="nx-nav-link">
                     {item.label}
                   </Link>
                 );
@@ -60,21 +54,32 @@ export default function Navigation() {
           </div>
           <div className="flex items-center gap-3">
             <LanguageSwitcher variant="dropdown" />
-            <button
-              type="button"
-              onClick={() => setMenuOpen(true)}
-              className="grid size-10 place-items-center rounded-lg border border-gray-700 text-gray-200 sm:hidden"
-              aria-label={t('navigation.menu')}
-              aria-haspopup="dialog"
-              aria-expanded={menuOpen}
-            >
-              <Menu className="size-5" aria-hidden />
-            </button>
+            {mobile && <MobileMenu key={pathname} pathname={pathname} navItems={navItems} />}
           </div>
         </div>
       </div>
+
+    </nav>
+  );
+}
+
+function MobileMenu({ pathname, navItems }: { pathname: string; navItems: { href: string; label: string }[] }) {
+  const { t } = useTranslations();
+  const [menuOpen, setMenuOpen] = useState(false);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => setMenuOpen(true)}
+        className="grid size-11 place-items-center rounded-lg border border-gray-700 text-gray-200 sm:hidden"
+        aria-label={t('navigation.menu')}
+        aria-haspopup="dialog"
+        aria-expanded={menuOpen}
+      >
+        <Menu className="size-5" aria-hidden />
+      </button>
       <Modal
-        open={mobile && menuOpen}
+        open={menuOpen}
         onClose={() => setMenuOpen(false)}
         label={t('navigation.menu')}
         className="fixed inset-y-0 right-0 left-auto m-0 h-dvh max-h-dvh w-80 max-w-[90vw] bg-gray-900"
@@ -82,7 +87,7 @@ export default function Navigation() {
         <div className="min-h-full p-4">
           <div className="mb-4 flex items-center justify-between border-b border-gray-700 pb-3">
             <h2 className="font-semibold">{t('navigation.menu')}</h2>
-            <button type="button" onClick={() => setMenuOpen(false)} aria-label={t('tools.close')} className="grid size-10 place-items-center rounded-lg hover:bg-gray-800">
+            <button type="button" onClick={() => setMenuOpen(false)} aria-label={t('tools.close')} className="grid size-11 place-items-center rounded-lg hover:bg-gray-800">
               <X className="size-5" aria-hidden />
             </button>
           </div>
@@ -99,6 +104,6 @@ export default function Navigation() {
           ))}
         </div>
       </Modal>
-    </nav>
+    </>
   );
 }

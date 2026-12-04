@@ -7,18 +7,15 @@ import {
   ArrowUp,
   ArrowUpDown,
   ChartBar,
-  Check,
   ChevronLeft,
   ChevronRight,
-  Copy,
-  Download,
   Maximize2,
-  Minimize2,
   Pin,
   PinOff,
   Table2,
 } from 'lucide-react';
 import TableQueryChip from './TableQueryChip';
+import ResultActions from './ResultActions';
 import TableChartView from './TableChartView';
 import TableCellValue from './TableCellValue';
 import TableResultOverlay from './TableResultOverlay';
@@ -124,11 +121,13 @@ export default function DataTableView({
     return sortTableRows(filtered, sort, visibleColumns);
   }, [rows, visibleColumns, filterText, sort]);
 
-  const chartSpec = useMemo(
-    () => detectChartSpec(visibleColumns, processedRows),
-    [visibleColumns, processedRows]
+  const baseChartSpec = useMemo(
+    () => detectChartSpec(visibleColumns, rows),
+    [visibleColumns, rows]
   );
 
+  const chartSpec = useMemo(() => baseChartSpec.chartable ? baseChartSpec : detectChartSpec(visibleColumns, processedRows),
+    [baseChartSpec, visibleColumns, processedRows]);
   const showChartTab = chartSpec.chartable;
 
   const { pageRows, totalPages, page: safePage } = useMemo(
@@ -187,7 +186,7 @@ export default function DataTableView({
     ? t('table.downloadCsvPartial')
     : t('table.downloadCsv');
 
-  const expandLabel = expanded ? t('table.collapse') : t('table.expand');
+  const expandLabel = t('table.expand');
 
   function handlePinToggle() {
     if (!messageId) {
@@ -213,10 +212,10 @@ export default function DataTableView({
       displayColumns.length <= stretchThreshold;
 
     return (
-      <div className="w-full min-w-0 max-w-full space-y-3 sm:space-y-4">
+      <div className="result-report w-full min-w-0 max-w-full space-y-3 sm:space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            {title && (
+            {title && !isExpandedView && variant === 'inline' && (
               <h3 className="text-lg font-semibold leading-snug tracking-tight text-slate-50 sm:text-xl">{title}</h3>
             )}
             {isPinned && (
@@ -233,29 +232,8 @@ export default function DataTableView({
                   {meta.truncated ? ` ${t('table.truncated')}` : ''}
                 </span>
               )}
-              <div className="flex items-center gap-0.5">
-                <button
-                  type="button"
-                  onClick={() => downloadTableCsv(exportData, locale)}
-                  title={downloadLabel}
-                  aria-label={downloadLabel}
-                  className="inline-flex items-center justify-center rounded-md border border-gray-600/80 bg-gray-800/60 p-1.5 text-gray-200 hover:bg-gray-700/80 transition-colors"
-                >
-                  <Download className="h-3.5 w-3.5" aria-hidden />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleCopy()}
-                  title={copyLabel}
-                  aria-label={copyLabel}
-                  className="inline-flex items-center justify-center rounded-md border border-gray-600/80 bg-gray-800/60 p-1.5 text-gray-200 hover:bg-gray-700/80 transition-colors"
-                >
-                  {copyState === 'success' ? (
-                    <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5" aria-hidden />
-                  )}
-                </button>
+              <div className="result-toolbar">
+                <ResultActions copyLabel={copyLabel} downloadLabel={downloadLabel} onCopy={handleCopy} onDownload={() => downloadTableCsv(exportData, locale)} />
                 {showPinControl && (
                   <button
                     type="button"
@@ -276,19 +254,17 @@ export default function DataTableView({
                     )}
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => setExpanded((v) => !v)}
-                  title={expandLabel}
-                  aria-label={expandLabel}
-                  className="inline-flex items-center justify-center rounded-md border border-gray-600/80 bg-gray-800/60 p-1.5 text-gray-200 hover:bg-gray-700/80 transition-colors"
-                >
-                  {expanded ? (
-                    <Minimize2 className="h-3.5 w-3.5" aria-hidden />
-                  ) : (
+                {!isExpandedView && (
+                  <button
+                    type="button"
+                    onClick={() => setExpanded((v) => !v)}
+                    title={expandLabel}
+                    aria-label={expandLabel}
+                    className="inline-flex items-center justify-center rounded-md border border-gray-600/80 bg-gray-800/60 p-1.5 text-gray-200 hover:bg-gray-700/80 transition-colors"
+                  >
                     <Maximize2 className="h-3.5 w-3.5" aria-hidden />
-                  )}
-                </button>
+                  </button>
+                )}
               </div>
             </div>
             {hiddenColumnCount > 0 && (
@@ -311,48 +287,49 @@ export default function DataTableView({
           </div>
         </div>
 
-        <TableQueryChip sql={sql} params={params} />
 
-        {showChartTab && (
-          <div className="chart-switch relative inline-grid grid-cols-2 rounded-lg p-1" data-view={viewMode}>
-            <button
-              type="button"
-              onClick={() => setViewMode('table')}
-              aria-pressed={viewMode === 'table'}
-              className="relative inline-flex items-center justify-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium"
-            >
-              <Table2 className="size-4" aria-hidden />
-              {t('table.viewTable')}
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('chart')}
-              aria-pressed={viewMode === 'chart'}
-              className="relative inline-flex items-center justify-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium"
-            >
-              <ChartBar className="size-4" aria-hidden />
-              {t('table.viewChart')}
-            </button>
-          </div>
-        )}
+        <div className="result-filters">
+          {showChartTab && (
+            <div className="chart-switch relative inline-grid grid-cols-2 rounded-lg p-1" data-view={viewMode}>
+              <button
+                type="button"
+                onClick={() => setViewMode('table')}
+                aria-pressed={viewMode === 'table'}
+                className="relative inline-flex items-center justify-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium"
+              >
+                <Table2 className="size-4" aria-hidden />
+                {t('table.viewTable')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('chart')}
+                aria-pressed={viewMode === 'chart'}
+                className="relative inline-flex items-center justify-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium"
+              >
+                <ChartBar className="size-4" aria-hidden />
+                {t('table.viewChart')}
+              </button>
+            </div>
+          )}
+
+          <input
+            type="search"
+            value={filterText}
+            onChange={(e) => handleFilterChange(e.target.value)}
+            placeholder={t('table.filterPlaceholder')}
+            aria-label={t('table.filterPlaceholder')}
+            className="w-full rounded-md border border-gray-600/80 bg-gray-900/70 px-3 py-1.5 text-sm text-gray-100 placeholder:text-gray-400"
+          />
+        </div>
 
         {viewMode === 'chart' && showChartTab && chartSpec.chartable ? (
-          <TableChartView
+          processedRows.length ? <TableChartView
             spec={chartSpec}
             columns={visibleColumns}
             rows={processedRows}
-          />
+          /> : <p role="status" className="py-4 text-sm text-gray-400">{t('table.noFilterMatch')}</p>
         ) : (
           <>
-            <input
-              type="search"
-              value={filterText}
-              onChange={(e) => handleFilterChange(e.target.value)}
-              placeholder={t('table.filterPlaceholder')}
-              aria-label={t('table.filterPlaceholder')}
-              className="w-full rounded-md border border-gray-600/80 bg-gray-900/70 px-3 py-1.5 text-sm text-gray-100 placeholder:text-gray-400"
-            />
-
             <div className="overflow-x-auto max-w-full min-w-0 rounded-lg border border-slate-700/70">
               <table
                 className={
@@ -479,12 +456,13 @@ export default function DataTableView({
             )}
           </>
         )}
+        <TableQueryChip sql={sql} params={params} />
       </div>
     );
   }
 
   const inlineContent = renderContent(false);
-  const expandedContent = renderContent(true);
+  const expandedContent = expanded ? renderContent(true) : null;
 
   return (
     <>

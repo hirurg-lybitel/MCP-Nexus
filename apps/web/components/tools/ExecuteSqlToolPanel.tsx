@@ -80,20 +80,20 @@ export default function ExecuteSqlToolPanel({
     >
       {sql && (
         <div className="space-y-1 min-w-0 mb-2">
-          <span className="text-gray-400 font-medium uppercase tracking-wide text-[10px]">
+          <span className="text-gray-400 font-medium uppercase tracking-wide text-xs">
             {t('tools.firebird.executeSql.sqlLabel')}
           </span>
-          <pre className="overflow-x-auto max-h-48 rounded bg-gray-950/80 p-2 text-emerald-300/90 font-mono text-[11px] leading-relaxed whitespace-pre-wrap break-words">
+          <pre className="overflow-x-auto max-h-48 rounded bg-gray-950/80 p-2 text-emerald-300/90 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words">
             {sql}
           </pre>
         </div>
       )}
       {columns.length > 0 && (
         <div className="space-y-1 min-w-0">
-          <span className="text-gray-400 font-medium uppercase tracking-wide text-[10px]">
+          <span className="text-gray-400 font-medium uppercase tracking-wide text-xs">
             {t('tools.firebird.executeSql.columnsLabel')}
           </span>
-          <p className="text-gray-200 font-mono text-[11px] break-words">
+          <p className="text-gray-200 font-mono text-xs break-words">
             {columns.join(', ')}
           </p>
         </div>

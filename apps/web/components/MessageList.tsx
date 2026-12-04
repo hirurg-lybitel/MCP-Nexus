@@ -28,13 +28,16 @@ export default function MessageList({
   const lastMessageId = useRef<string | null | undefined>(undefined);
   const latestId = messages.at(-1)?.id;
   const followsBottom = useRef(true);
-  const [unread, setUnread] = useState(false);
+  const [readingAnchor, setReadingAnchor] = useState<Message | null>(null);
   const developerMode = useDeveloperModeStore((state) => state.developerMode);
   const { t } = useTranslations();
 
   const visibleMessages = useMemo(() => messages.filter((message) =>
     !isToolCallPanelMessage(message) || isToolPanelVisible(message.toolName!, developerMode)
   ), [developerMode, messages]);
+
+  const lastVisible = visibleMessages.at(-1);
+  const unread = readingAnchor && readingAnchor !== lastVisible && visibleMessages.some(m => m.id === readingAnchor.id);
 
   useLayoutEffect(() => {
     const previous = lastMessageId.current;
@@ -50,10 +53,8 @@ export default function MessageList({
     if (!active || !ready || !element) return;
     if (visibleMessages.length === 0) {
       followsBottom.current = true;
-      setUnread(false);
     }
     if (followsBottom.current) element.scrollTop = element.scrollHeight;
-    else setUnread(true);
   }, [active, ready, visibleMessages, pendingMessage]);
 
   useLayoutEffect(() => {
@@ -68,14 +69,16 @@ export default function MessageList({
 
   function handleScroll(element: HTMLDivElement) {
     if (!element.clientHeight) return;
-    followsBottom.current = element.scrollHeight - element.scrollTop - element.clientHeight <= 48;
-    if (followsBottom.current) setUnread(false);
+    const atBottom = element.scrollHeight - element.scrollTop - element.clientHeight <= 48;
+    if (atBottom) setReadingAnchor(null);
+    else if (followsBottom.current) setReadingAnchor(lastVisible ?? null);
+    followsBottom.current = atBottom;
   }
 
   function goToLatest() {
     const element = viewport.current;
     if (!element) return;
-    setUnread(false);
+    setReadingAnchor(null);
     element.focus({ preventScroll: true });
     element.scrollTo({
       top: element.scrollHeight,
@@ -84,7 +87,7 @@ export default function MessageList({
   }
 
   return (
-    <div className="relative min-h-0 min-w-0 flex-1">
+    <div className="chat-transcript-area relative min-h-0 min-w-0 flex-1">
       <div
         ref={viewport}
         onScroll={(event) => handleScroll(event.currentTarget)}
@@ -95,12 +98,6 @@ export default function MessageList({
       >
         <div className={'mx-auto w-full ' + CHAT_CONTENT_MAX_WIDTH + ' min-w-0 space-y-4 px-3 py-4 sm:px-6 sm:py-6'}>
           {children}
-          {ready && messages.length === 0 && (
-            <div className="mx-auto max-w-lg py-8 text-center sm:py-12">
-              <h2 className="text-xl font-semibold text-gray-100">{t('chat.emptyTitle')}</h2>
-              <p className="mt-2 text-sm leading-relaxed text-gray-400">{t('chat.emptySubtitle')}</p>
-            </div>
-          )}
 
           {visibleMessages.map((message, index) => (
             <MessageItem

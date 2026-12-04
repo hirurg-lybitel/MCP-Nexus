@@ -26,7 +26,7 @@ export default function SchemaExplorerView({
   return (
     <div className="space-y-3 min-w-0">
       {sensitiveCount > 0 && (
-        <p className="text-[11px] text-red-400/90">
+        <p className="text-xs text-red-400/90">
           {sensitiveCount === 1
             ? t('tools.firebird.schema.sensitiveBannerOne', {
               count: sensitiveCount,
@@ -68,14 +68,14 @@ function SchemaGroupSection({
 
   return (
     <section className="min-w-0">
-      <h5 className="text-[10px] font-semibold uppercase tracking-wide text-gray-500 mb-1.5">
+      <h5 className="text-xs font-semibold uppercase tracking-wide text-gray-500 mb-1.5">
         {t(titleKey)}
       </h5>
       <ul className="space-y-1">
         {columns.map((col) => (
           <li
             key={col.fieldName}
-            className="rounded-md border border-gray-700/60 bg-gray-800/40 px-2 py-1.5 text-[11px] min-w-0"
+            className="rounded-md border border-gray-700/60 bg-gray-800/40 px-2 py-1.5 text-xs min-w-0"
           >
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
               <span className="font-mono text-gray-100">{col.fieldName}</span>
@@ -83,12 +83,12 @@ function SchemaGroupSection({
                 <TypeBadge type={col.fieldType} length={col.fieldLength} />
               )}
               {col.nullable === false && (
-                <span className="text-[10px] uppercase text-amber-400/90">
+                <span className="text-xs uppercase text-amber-400/90">
                   {t('tools.firebird.schema.notNull')}
                 </span>
               )}
               {col.sensitive && (
-                <span className="text-[10px] uppercase text-red-400/90">
+                <span className="text-xs uppercase text-red-400/90">
                   {t('tools.firebird.describeTable.sensitiveBadge')}
                 </span>
               )}
@@ -142,7 +142,7 @@ function TypeBadge({
     length != null && length > 0 ? `${type}(${length})` : type;
 
   return (
-    <span className="rounded bg-gray-700/80 px-1.5 py-0.5 font-mono text-[10px] text-gray-300">
+    <span className="rounded bg-gray-700/80 px-1.5 py-0.5 font-mono text-xs text-gray-300">
       {label}
     </span>
   );

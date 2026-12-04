@@ -1,22 +1,5 @@
-'use client';
-
-import { usePathname, useRouter } from 'next/navigation';
-import { useEffect } from 'react';
+import { redirect } from 'next/navigation';
 
 export default function Home() {
-  const pathname = usePathname();
-  const router = useRouter();
-
-  useEffect(() => {
-    if (pathname === '/') {
-      router.push('/chat');
-    }
-  }, [pathname, router]);
-
-  return (
-    <div className="min-h-screen bg-gray-900">
-      loading...
-    </div>
-  );
+  redirect('/chat');
 }
-

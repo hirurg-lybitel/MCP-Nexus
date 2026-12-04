@@ -9,9 +9,9 @@ const pagePaths = new Set(['/chat', '/settings', '/about']);
 const noCache = { 'Cache-Control': 'no-store' };
 
 const copy = {
-  en: { title: 'Sign in', button: 'Open web chat', invalid: 'This access key did not match.' },
-  ru: { title: 'Вход', button: 'Открыть веб-чат', invalid: 'Ключ доступа не подошёл.' },
-  be: { title: 'Уваход', button: 'Адкрыць вэб-чат', invalid: 'Ключ доступу не падышоў.' },
+  en: { key: 'MCP Access Key', title: 'Sign in', button: 'Open web chat', invalid: 'This access key did not match.' },
+  ru: { key: 'Ключ доступа MCP', title: 'Вход', button: 'Открыть веб-чат', invalid: 'Ключ доступа не подошёл.' },
+  be: { key: 'Ключ доступу MCP', title: 'Уваход', button: 'Адкрыць вэб-чат', invalid: 'Ключ доступу не падышоў.' },
 };
 
 function redirect(res: ServerResponse, path: string, cookie?: string) {
@@ -36,29 +36,31 @@ function loginPage(req: IncomingMessage, res: ServerResponse, next: string, inva
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${text.title} · MCP Nexus</title>
 <style>
-  :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #080f1c; color: #f1f5f9; }
+  :root { color-scheme: dark; font-family: system-ui, sans-serif; background: #101719; color: #eff4ee; }
   * { box-sizing: border-box; }
-  body { min-height: 100dvh; margin: 0; display: grid; place-items: center; padding: 1.25rem; }
-  main { width: min(100%, 26rem); padding: clamp(1.25rem, 5vw, 2rem); background: #111a2b; border: 1px solid #29374e; border-radius: .875rem; }
-  p { margin: 0; color: #adbbce; }
-  h1 { margin: .55rem 0 1.5rem; font-size: 1.85rem; line-height: 1.15; }
+  body { min-height: 100dvh; margin: 0; display: grid; place-items: center; background: radial-gradient(ellipse at 60% 20%, #1a2a27, transparent 65%); padding: 1.25rem; }
+  main { width: min(100%, 26rem); padding: clamp(1.25rem, 5vw, 2rem); background: #192325; border: 1px solid #354345; border-radius: 1.25rem; box-shadow: 0 22px 65px #0003; }
+  p { margin: 0; color: #a9b9b6; }
+  h1 { letter-spacing: -.04em; margin: .75rem 0 1.5rem; font-size: 2.4rem; line-height: 1.15; }
+  .brand { display: flex; align-items: center; gap: .6rem; font-weight: 600; }
+  .brand svg { width: 1.5rem; height: 1.5rem; fill: #9ae2ca; }
   form { display: grid; gap: .75rem; }
   label { font-size: .92rem; font-weight: 600; }
   input, button { width: 100%; min-height: 2.85rem; border-radius: .5rem; padding: .6rem .75rem; font: inherit; }
-  input { color: inherit; background: #0a1322; border: 1px solid #3c4d67; }
-  button { color: #fff; background: #2563eb; border: 0; font-weight: 650; cursor: pointer; }
-  button:hover { background: #1d4ed8; }
-  :focus-visible { outline: 2px solid #93c5fd; outline-offset: 3px; }
+  input { color: inherit; background: #101819; border: 1px solid #465957; }
+  button { color: #122a22; background: #9ae2ca; border: 0; font-weight: 650; cursor: pointer; }
+  button:hover { background: #b2efd9; }
+  :focus-visible { outline: 2px solid #9ae2ca; outline-offset: 3px; }
   [role="alert"] { color: #fca5a5; font-size: .9rem; }
 </style>
 <main>
-  <p>MCP Nexus</p>
+  <p class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.688 2.343a2.588 2.588 0 00-3.61 0l-9.626 9.44a.863.863 0 01-1.203 0 .823.823 0 010-1.18l9.626-9.44a4.313 4.313 0 016.016 0 4.116 4.116 0 011.204 3.54 4.3 4.3 0 013.609 1.18l.05.05a4.115 4.115 0 010 5.9l-8.706 8.537a.274.274 0 000 .393l1.788 1.754a.823.823 0 010 1.18.863.863 0 01-1.203 0l-1.788-1.753a1.92 1.92 0 010-2.754l8.706-8.538a2.47 2.47 0 000-3.54l-.05-.049a2.588 2.588 0 00-3.607-.003l-7.172 7.034-.002.002-.098.097a.863.863 0 01-1.204 0 .823.823 0 010-1.18l7.273-7.133a2.47 2.47 0 00-.003-3.537z"></path><path d="M14.485 4.703a.823.823 0 000-1.18.863.863 0 00-1.204 0l-7.119 6.982a4.115 4.115 0 000 5.9 4.314 4.314 0 006.016 0l7.12-6.982a.823.823 0 000-1.18.863.863 0 00-1.204 0l-7.119 6.982a2.588 2.588 0 01-3.61 0 2.47 2.47 0 010-3.54l7.12-6.982z"></path></svg>MCP Nexus</p>
   <h1>${text.title}</h1>
   <form method="post" action="/login">
     <input type="hidden" name="next" value="${next}">
-    <label for="key">MCP Access Key</label>
-    <input id="key" name="key" type="password" maxlength="512" required autofocus autocomplete="current-password">
-    ${invalid ? `<p role="alert">${text.invalid}</p>` : ''}
+    <label for="key">${text.key}</label>
+    <input id="key" name="key" type="password" maxlength="512" required ${invalid ? 'aria-invalid="true" aria-describedby="key-error"' : ''} autofocus autocomplete="current-password">
+    ${invalid ? `<p role="alert" id="key-error">${text.invalid}</p>` : ''}
     <button type="submit">${text.button}</button>
   </form>
 </main>

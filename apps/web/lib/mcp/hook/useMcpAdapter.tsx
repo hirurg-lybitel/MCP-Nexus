@@ -13,7 +13,8 @@ export const useMcpAdapter = () => {
   const [instructions, setInstructions] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [authRequired, setAuthRequired] = useState<boolean | null>(null);
-  const [managedOpenAi, setManagedOpenAi] = useState(false);
+  const [access, setAccess] = useState<{ managed: boolean; openAiConfigured: boolean } | null>(null);
+  const [accessCheckFailed, setAccessCheckFailed] = useState(false);
   const clientRef = useRef<McpClientAdapter | null>(null);
 
   const mcpKeyVerified = isValidated && Boolean(mcpKey);
@@ -28,14 +29,14 @@ export const useMcpAdapter = () => {
           return;
         }
         if (!response.ok) throw new Error('Could not check MCP access');
-        const status: { authRequired?: boolean; managedOpenAi?: boolean } = await response.json();
+        const status: { authRequired?: boolean; managed?: boolean; openAiConfigured?: boolean } = await response.json();
         if (!controller.signal.aborted) {
-          setManagedOpenAi(Boolean(status.managedOpenAi));
+          setAccess({ managed: Boolean(status.managed), openAiConfigured: Boolean(status.openAiConfigured) });
           setAuthRequired(Boolean(status.authRequired));
         }
       })
       .catch(() => {
-        if (!controller.signal.aborted) setAuthRequired(true);
+        if (!controller.signal.aborted) setAccessCheckFailed(true);
       });
     return () => controller.abort();
   }, []);
@@ -109,5 +110,5 @@ export const useMcpAdapter = () => {
     return client.getPrompt(name, args);
   }, []);
 
-  return { isConnected, isConnecting, authRequired, mcpKeyVerified, managedOpenAi, error, tools, prompts, instructions, callTool, getPrompt };
+  return { isConnected, isConnecting, authRequired, mcpKeyVerified, access, accessCheckFailed, error, tools, prompts, instructions, callTool, getPrompt };
 };

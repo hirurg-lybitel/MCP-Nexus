@@ -67,7 +67,7 @@ export default function TableCellValue({
       <span className="tabular-nums">
         {text}
         {showFkHint && refTable ? (
-          <span className="ml-1.5 text-[11px] text-gray-500 font-mono whitespace-nowrap">
+          <span className="ml-1.5 text-xs text-gray-500 font-mono whitespace-nowrap">
             {t('table.fkRef', { table: refTable })}
           </span>
         ) : null}
@@ -81,7 +81,7 @@ export default function TableCellValue({
       <span className="tabular-nums text-gray-100">
         {text}
         {showFkHint && refTable ? (
-          <span className="ml-1.5 text-[11px] text-gray-500 font-mono whitespace-nowrap">
+          <span className="ml-1.5 text-xs text-gray-500 font-mono whitespace-nowrap">
             {t('table.fkRef', { table: refTable })}
           </span>
         ) : null}
@@ -101,8 +101,9 @@ export default function TableCellValue({
         {text.length > LONG_TEXT_THRESHOLD && (
           <button
             type="button"
+            aria-expanded={expanded}
             onClick={() => setExpanded((v) => !v)}
-            className="ml-1 text-emerald-400/90 hover:text-emerald-300 text-[11px] font-sans"
+            className="ml-1 text-emerald-400/90 hover:text-emerald-300 text-xs font-sans"
           >
             {expanded ? t('table.showLess') : t('table.showMore')}
           </button>
@@ -122,14 +123,15 @@ export default function TableCellValue({
       {long && (
         <button
           type="button"
+          aria-expanded={expanded}
           onClick={() => setExpanded((v) => !v)}
-          className="ml-1 text-emerald-400/90 hover:text-emerald-300 text-[11px]"
+          className="ml-1 text-emerald-400/90 hover:text-emerald-300 text-xs"
         >
           {expanded ? t('table.showLess') : t('table.showMore')}
         </button>
       )}
       {showFkHint && refTable ? (
-        <span className="ml-1.5 text-[11px] text-gray-500 font-mono whitespace-nowrap">
+        <span className="ml-1.5 text-xs text-gray-500 font-mono whitespace-nowrap">
           {t('table.fkRef', { table: refTable })}
         </span>
       ) : null}

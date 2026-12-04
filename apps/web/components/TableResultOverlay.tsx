@@ -24,13 +24,13 @@ export default function TableResultOverlay({ isOpen, onClose, title, closeLabel,
     <Modal open={active && isOpen} onClose={onClose} label={title?.trim() || closeLabel} className="fixed inset-0 m-0 h-dvh w-screen max-h-none max-w-none bg-gray-950">
       <div className="flex h-full flex-col p-3 sm:p-6">
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-gray-700/80 pb-2">
-          <h2 className={title ? 'min-w-0 break-words font-semibold text-emerald-400' : 'sr-only'}>{title || closeLabel}</h2>
+          <h2 className={title ? 'min-w-0 break-words text-xl font-semibold text-slate-100' : 'sr-only'}>{title || closeLabel}</h2>
           <button
             type="button"
             onClick={onClose}
             title={closeLabel}
             aria-label={closeLabel}
-            className="ms-auto grid size-10 shrink-0 place-items-center rounded-lg border border-gray-700 bg-gray-800 text-gray-200 hover:bg-gray-700"
+            className="ms-auto grid size-11 shrink-0 place-items-center rounded-lg border border-gray-700 bg-gray-800 text-gray-200 hover:bg-gray-700"
           >
             <X className="size-4" aria-hidden />
           </button>

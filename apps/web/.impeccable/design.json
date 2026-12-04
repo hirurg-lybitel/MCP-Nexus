@@ -1,0 +1,245 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-04T01:31:06Z",
+  "title": "MCP Nexus",
+  "extensions": {
+    "colorMeta": {
+      "accent": {
+        "role": "primary",
+        "displayName": "Мята",
+        "tonalRamp": [
+          "#19332c",
+          "#35775f",
+          "#61b99d",
+          "#92d8bf",
+          "#9de3c9",
+          "#a3e6cf",
+          "#b6eedb",
+          "#ddf8ed"
+        ]
+      },
+      "negative": {
+        "role": "secondary",
+        "displayName": "Медь",
+        "tonalRamp": [
+          "oklch(15% .025 44)",
+          "oklch(25% .05 44)",
+          "oklch(36% .07 44)",
+          "oklch(46% .10 44)",
+          "oklch(59% .115 44)",
+          "oklch(70% .11 44)",
+          "#eda98c",
+          "oklch(94% .018 44)"
+        ]
+      },
+      "bg": {
+        "role": "neutral",
+        "displayName": "Фон",
+        "tonalRamp": [
+          "#101719",
+          "#182224",
+          "#243032",
+          "#364548",
+          "#516360",
+          "#92a39f",
+          "#c3cfca",
+          "#edf2ec"
+        ]
+      },
+      "panel": {
+        "role": "neutral",
+        "displayName": "Панель",
+        "tonalRamp": [
+          "#101719",
+          "#182224",
+          "#243032",
+          "#364548",
+          "#516360",
+          "#92a39f",
+          "#c3cfca",
+          "#edf2ec"
+        ]
+      },
+      "raised": {
+        "role": "neutral",
+        "displayName": "Верхняя поверхность",
+        "tonalRamp": [
+          "#101719",
+          "#182224",
+          "#243032",
+          "#364548",
+          "#516360",
+          "#92a39f",
+          "#c3cfca",
+          "#edf2ec"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Граница",
+        "tonalRamp": [
+          "#101719",
+          "#182224",
+          "#243032",
+          "#364548",
+          "#516360",
+          "#92a39f",
+          "#c3cfca",
+          "#edf2ec"
+        ]
+      },
+      "text": {
+        "role": "neutral",
+        "displayName": "Текст",
+        "tonalRamp": [
+          "#101719",
+          "#182224",
+          "#243032",
+          "#364548",
+          "#516360",
+          "#92a39f",
+          "#c3cfca",
+          "#edf2ec"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Подпись",
+        "tonalRamp": [
+          "#101719",
+          "#182224",
+          "#243032",
+          "#364548",
+          "#516360",
+          "#92a39f",
+          "#c3cfca",
+          "#edf2ec"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Заголовок",
+        "purpose": "Первый экран"
+      },
+      "section": {
+        "displayName": "Раздел",
+        "purpose": "Навигация по настройкам и справке"
+      },
+      "measure": {
+        "displayName": "Значение",
+        "purpose": "Суммы в графике и сводке"
+      }
+    },
+    "shadows": [
+      {
+        "name": "composer",
+        "value": "0 4px 20px #0002",
+        "purpose": "Поле ввода"
+      },
+      {
+        "name": "result-actions",
+        "value": "0 8px 24px #0005",
+        "purpose": "Меню над результатом"
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease",
+        "value": "cubic-bezier(.2,.72,.24,1)",
+        "purpose": "Появление и раскрытие"
+      },
+      {
+        "name": "bars",
+        "value": "230ms",
+        "purpose": "Рост от нулевой оси"
+      },
+      {
+        "name": "plan",
+        "value": "180ms",
+        "purpose": "Раскрытие этапов"
+      },
+      {
+        "name": "waiting",
+        "value": "1.1s",
+        "purpose": "Цикл индикатора ожидания"
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "mobile",
+        "value": "640px"
+      },
+      {
+        "name": "narrow-chart-container",
+        "value": "29rem"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Основная кнопка",
+      "kind": "button",
+      "refersTo": "primary",
+      "description": "Ведёт к основному действию.",
+      "html": "<button class=\"ds-primary\">Перейти в чат</button>",
+      "css": ".ds-primary{border-radius:.6rem;font:500 .875rem Inter,\"Segoe UI\",sans-serif;padding:.625rem 1.25rem;cursor:pointer;transition:background-color 150ms;border:0;background:var(--nx-accent,#9de3c9);color:#102a20}.ds-primary:hover{background:#b8efd9}.ds-primary:focus-visible{outline:2px solid var(--nx-accent,#9de3c9);outline-offset:3px}"
+    },
+    {
+      "name": "Вторичная кнопка",
+      "kind": "button",
+      "refersTo": "secondary",
+      "description": "Дополнительное действие.",
+      "html": "<button class=\"ds-secondary\">Отмена</button>",
+      "css": ".ds-secondary{border-radius:.6rem;font:500 .875rem Inter,\"Segoe UI\",sans-serif;padding:.625rem 1.25rem;cursor:pointer;transition:background-color 150ms;background:var(--nx-raised,#233033);color:var(--nx-text,#f0f3ea);border:1px solid var(--nx-line,#344345)}.ds-secondary:hover{background:#30413e}.ds-secondary:focus-visible{outline:2px solid var(--nx-accent,#9de3c9);outline-offset:3px}"
+    },
+    {
+      "name": "Поиск инструмента",
+      "kind": "input",
+      "refersTo": "search",
+      "description": "Поле поиска в каталоге.",
+      "html": "<input class=\"ds-search\" type=\"search\" aria-label=\"Найти инструмент\" placeholder=\"Найти инструмент\">",
+      "css": ".ds-search{min-height:44px;background:var(--nx-panel,#192325);color:var(--nx-text,#f0f3ea);border:1px solid var(--nx-line,#344345);border-radius:9px;padding:0 .75rem}.ds-search:focus-visible{outline:0;border-color:var(--nx-accent,#9de3c9)}"
+    },
+    {
+      "name": "Раздел навигации",
+      "kind": "nav",
+      "refersTo": "navigation",
+      "description": "Текущая страница в шапке.",
+      "html": "<a class=\"ds-nav\" aria-current=\"page\" href=\"#chat\">Чат</a>",
+      "css": ".ds-nav{display:inline-grid;align-items:center;min-height:44px;padding:0 15px;border-radius:9px;font:500 .9rem Inter,\"Segoe UI\",sans-serif;text-decoration:none;color:var(--nx-muted,#a7b7b2)}.ds-nav[aria-current=page]{color:var(--nx-text,#f0f3ea);background:#293634}.ds-nav:hover{color:var(--nx-text,#f0f3ea)}.ds-nav:focus-visible{outline:2px solid var(--nx-accent,#9de3c9);outline-offset:3px}"
+    },
+    {
+      "name": "Пример запроса",
+      "kind": "chip",
+      "refersTo": "prompt",
+      "description": "Подставляет пример в поле ввода.",
+      "html": "<button class=\"ds-prompt\">Остатки по счетам <svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" aria-hidden=\"true\"><path d=\"M7 17 17 7M7 7h10v10\"/></svg></button>",
+      "css": ".ds-prompt{display:inline-flex;align-items:center;gap:.75rem;min-height:44px;padding:.5rem .85rem;color:#d3ddd6;background:transparent;border:1px solid var(--nx-line,#344345);border-radius:22px;cursor:pointer}.ds-prompt svg{color:var(--nx-accent,#9de3c9)}.ds-prompt:hover{background:#1d2b28;border-color:#627c71}.ds-prompt:focus-visible{outline:2px solid var(--nx-accent,#9de3c9);outline-offset:3px}"
+    },
+    {
+      "name": "Панель результата",
+      "kind": "card",
+      "refersTo": "result",
+      "description": "Удерживает заголовок и данные в одной области.",
+      "html": "<section class=\"ds-result\"><h3>Обороты по группам</h3></section>",
+      "css": ".ds-result{border:1px solid var(--nx-line,#344345);background:var(--nx-panel,#192325);color:var(--nx-text,#f0f3ea);border-radius:16px;padding:1.5rem}.ds-result h3{margin:0;font:600 1.25rem Inter,\"Segoe UI\",sans-serif}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Тёмный аналитический кабинет",
+    "overview": "В пустом чате взгляд идёт от вопроса к полю ввода. В переписке место иллюстрации занимают фактические данные.",
+    "keyCharacteristics": [
+      "Общая нулевая ось",
+      "Табличные цифры",
+      "Один знак инструментов"
+    ],
+    "rules": [
+      {
+        "name": "Общая нулевая ось",
+        "body": "Каждая полоса начинается от одной общей нулевой оси. Знак читается по направлению и подписанному числу.",
+        "section": "colors"
+      }
+    ]
+  }
+}

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, type CSSProperties } from 'react';
 import { barChartScale, chartValueToNumber, type ChartSpec } from '@/lib/chat/table-chart-detect';
 import { useTranslations } from '@/lib/i18n/use-translations';
 import { localeToBcp47 } from '@/lib/i18n/types';
@@ -27,43 +27,39 @@ export default function TableChartView({ spec, columns, rows }: TableChartViewPr
     };
   }), [rows, spec]);
 
-  const { zero, bars } = barChartScale(points.map(({ value }) => value ?? 0), 0, 100);
+  const values = points.map(({ value }) => value ?? 0);
+  const { zero, bars } = barChartScale(values, 0, 100);
+  const minimum = Math.min(0, ...values);
+  const maximum = Math.max(0, ...values);
+  const axisFormat = new Intl.NumberFormat(localeToBcp47(locale), { notation: 'compact', maximumSignificantDigits: 3 });
   const measure = columns.find((col) => col.key === spec.valueKey)?.label ?? spec.valueKey;
 
   return (
-    <figure aria-label={measure} className="@container rounded-xl border border-slate-700/70 bg-slate-950/35 px-3 py-4 sm:px-5">
-      <figcaption className="mb-2 text-sm font-medium text-slate-300">{measure}</figcaption>
-      <ul className="@md:grid @md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_minmax(7ch,max-content)] @md:gap-x-5">
+    <figure className="bar-figure" aria-label={measure} style={{ '--zero': zero + '%' } as CSSProperties}>
+      <figcaption>{measure}</figcaption>
+      <div className="bar-grid">
         {points.map(({ label, value }, index) => {
           const bar = bars[index]!;
           const amount = value == null ? '—' : numberFormat.format(value);
           return (
-            <li
-              key={`${label}-${index}`}
-              className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 border-b border-slate-700/35 py-3 last:border-0 @md:col-span-full @md:grid-cols-subgrid"
-            >
-              <span className="min-w-0 break-words text-sm leading-snug text-slate-200">{label}</span>
-              <span
-                aria-hidden="true"
-                className="relative col-span-2 row-start-2 h-5 @md:col-span-1 @md:col-start-2 @md:row-start-1"
-              >
-                <span className="absolute inset-x-0 top-1/2 h-px bg-slate-700/65" />
-                <span
-                  className="absolute inset-y-0 w-px bg-slate-400/70"
-                  style={{ left: `${zero}%` }}
-                />
-                <span
-                  className={`chart-bar absolute inset-y-1 rounded-sm ${value != null && value < 0 ? 'origin-right bg-amber-400/85' : 'origin-left bg-teal-400/85'}`}
-                  style={{ left: `${bar.x}%`, width: `${bar.width}%` }}
-                />
+            <div className="bar-row" key={index}>
+              <span className="bar-category">{label}</span>
+              <span aria-hidden="true" className="bar-track">
+                <span className="chart-bar" data-negative={value != null && value < 0}
+                  style={{ left: bar.x + '%', width: bar.width + '%' }} />
               </span>
-              <span className="col-start-2 row-start-1 break-all text-right text-base font-semibold tabular-nums text-slate-50 @md:col-start-3" title={amount}>
+              <span className="bar-value" title={value != null ? String(value) : undefined}>
                 {value != null && amount.length > 20 ? value.toExponential(3) : amount}
               </span>
-            </li>
+            </div>
           );
         })}
-      </ul>
+        <div className="bar-axis" aria-hidden="true">
+          {minimum < 0 && zero >= 18 && <span className="axis-min">{axisFormat.format(minimum)}</span>}
+          <span className="axis-zero" style={{ left: zero + '%', transform: 'translateX(-' + zero + '%)' }}>0</span>
+          {maximum > 0 && zero <= 82 && <span className="axis-max">{axisFormat.format(maximum)}</span>}
+        </div>
+      </div>
     </figure>
   );
 }

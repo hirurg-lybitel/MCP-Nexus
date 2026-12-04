@@ -31,7 +31,7 @@ export default function RootLayout({
     <html lang="en">
       <body className="antialiased">
         <LocaleHtmlLang />
-        <div className="flex flex-col min-h-dvh bg-linear-to-b from-gray-950 via-gray-900 to-gray-950 text-gray-100">
+        <div className="nx-shell flex min-h-dvh flex-col">
           <Navigation />
           <main className="flex-1 pt-16">
             <ChatWorkspace />

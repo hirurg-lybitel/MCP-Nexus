@@ -126,7 +126,7 @@ WEB_EMBEDDED_MCP=0
 
 # Для чата UI (прокси OpenAI на стороне web)
 OPENAI_API_KEY=sk-...
-NEXT_PUBLIC_OPENAI_SECURITY_KEY=<ключ_прокси_если_нужен>
+# OPENAI_SECURITY_KEY=<ключ GPT-прокси при его использовании>
 ```
 
 Важно:
@@ -248,10 +248,7 @@ MCP endpoint: `http://127.0.0.1:4005/mcp`
 
 Откройте `http://127.0.0.1:4004` (или `http://<IP-хоста>:4004` из LAN).
 
-В Settings:
-
-1. OpenAI token (как требует UI / прокси).
-2. MCP access key = значение `MCP_API_KEY` из `.env` → **Verify and save**.
+Ключ модели берётся из переменной окружения OPENAI_API_KEY веб-сервера. Для подключения к MCP введите ключ доступа MCP в настройках и нажмите **Verify and save**. При входе через LAN-шлюз используется действующая сессия.
 
 ---
 

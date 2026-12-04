@@ -11,11 +11,9 @@ import { GPT_MODEL_GENERAL } from '../constants';
 
 const WEB_ORIGIN = 'http://127.0.0.1:4004';
 const MCP_KEY = process.env.MCP_API_KEY?.trim() || '';
-const SECURITY_KEY =
-  process.env.NEXT_PUBLIC_OPENAI_SECURITY_KEY?.trim() || '';
 
-if (!MCP_KEY || !SECURITY_KEY) {
-  console.error('Missing MCP_API_KEY or NEXT_PUBLIC_OPENAI_SECURITY_KEY');
+if (!MCP_KEY) {
+  console.error('Missing MCP_API_KEY');
   process.exit(1);
 }
 
@@ -265,6 +263,7 @@ async function main() {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
+            Authorization: 'Bearer ' + MCP_KEY,
             Origin: WEB_ORIGIN,
             Referer: `${WEB_ORIGIN}/chat`,
           },
@@ -272,7 +271,6 @@ async function main() {
             ...GPT_MODEL_GENERAL,
             tools: [...GptFunctions, ...mcpTools],
             messages: conversationMessages,
-            security_key: SECURITY_KEY,
           }),
           signal: AbortSignal.timeout(180_000),
         });
@@ -403,4 +401,3 @@ main().catch((e) => {
   console.error(e);
   process.exit(1);
 });
-

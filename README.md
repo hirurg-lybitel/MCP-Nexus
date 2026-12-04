@@ -54,11 +54,12 @@ HOST=localhost
 PORT=4004
 MCP_PORT=4005
 NEXT_PUBLIC_MCP_PORT=4005
-NEXT_PUBLIC_OPENAI_SECURITY_KEY=replace-with-your-key
 
-# OpenAI credentials for GPT proxy (server-only — never NEXT_PUBLIC_*)
+# Server-side OpenAI credentials
 OPENAI_API_KEY=sk-...
 OPENAI_PROJECT_KEY=proj_...
+# Optional, for standalone installations using the GPT proxy
+# OPENAI_SECURITY_KEY=your-proxy-key
 
 # MCP access control (required in production)
 MCP_API_KEY=generate-a-long-random-secret
@@ -77,7 +78,7 @@ NODE_FB_DB=D:/path/to/database.fdb
 
 Set `MCP_API_KEY` to a long random secret before deploying. In production the MCP server rejects unauthenticated requests. The web UI must verify this key in **Settings**; the BFF at `/api/mcp` forwards the client `Authorization` header and does not inject the key automatically.
 
-Set `OPENAI_API_KEY` and optionally `OPENAI_PROJECT_KEY` in `.env` for chat; they are sent to the GPT proxy as `openai_api_key` and `project`. The proxy **security key** is entered per user in **Settings**.
+The chat reads `OPENAI_API_KEY` from the web server environment. Users authenticate through MCP.
 
 The `.env` file is in `.gitignore`. Without Firebird variables the MCP server still starts; Firebird tools return a clear configuration error.
 

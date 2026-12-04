@@ -100,15 +100,13 @@ export default function MessageItem({
       }`}
     >
       {!isUser && !message.tableData && (
-        <div className="mt-1 grid size-6 shrink-0 place-items-center rounded-md border border-slate-700/70 text-[10px] font-semibold text-slate-400">
-          {t('message.ai')}
-        </div>
+        <div className="assistant-mark" role="img" aria-label={t('message.ai')} />
       )}
 
       <div
         className={`min-w-0 break-words ${message.tableData || message.planData || isLegacyPlan || isToolPanel ? "max-w-full flex-1" : "max-w-2xl"} ${
           isUser
-            ? "rounded-2xl rounded-br-md border border-slate-600/50 bg-slate-800 px-4 py-2.5 text-slate-100"
+            ? "user-bubble rounded-2xl rounded-br-md border border-slate-600/50 bg-slate-800 px-4 py-2.5 text-slate-100"
             : message.tableData
               ? "chat-surface rounded-2xl p-4 text-slate-100 sm:p-6"
               : "py-1 text-slate-200"

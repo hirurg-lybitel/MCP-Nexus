@@ -6,6 +6,6 @@ export async function GET(request: Request) {
   return NextResponse.json({
     authRequired: !managed && isMcpClientAuthRequired(),
     managed,
-    managedOpenAi: managed && Boolean(process.env.OPENAI_API_KEY?.trim()),
+    openAiConfigured: Boolean(process.env.OPENAI_API_KEY?.trim()),
   });
 }

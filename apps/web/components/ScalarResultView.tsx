@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Check, Copy, Download } from 'lucide-react';
+import ResultActions from './ResultActions';
 import type { TableDisplayData } from '@/types';
 import TableQueryChip from './TableQueryChip';
 import TableCellValue from './TableCellValue';
@@ -54,37 +54,18 @@ export default function ScalarResultView({ data }: ScalarResultViewProps) {
                 {meta.truncated ? ` ${t('table.truncated')}` : ''}
               </span>
             )}
-            <div className="flex items-center gap-0.5">
-              <button
-                type="button"
-                onClick={() => downloadTableCsv(data, locale)}
-                title={t('table.downloadCsv')}
-                aria-label={t('table.downloadCsv')}
-                className="inline-flex items-center justify-center rounded-md border border-gray-600/80 bg-gray-800/60 p-1.5 text-gray-200 hover:bg-gray-700/80 transition-colors"
-              >
-                <Download className="h-3.5 w-3.5" aria-hidden />
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleCopy()}
-                title={t('table.copy')}
-                aria-label={t('table.copy')}
-                className="inline-flex items-center justify-center rounded-md border border-gray-600/80 bg-gray-800/60 p-1.5 text-gray-200 hover:bg-gray-700/80 transition-colors"
-              >
-                {copyState === 'success' ? (
-                  <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden />
-                ) : (
-                  <Copy className="h-3.5 w-3.5" aria-hidden />
-                )}
-              </button>
-            </div>
+            <ResultActions
+              copyLabel={t(copyState === 'success' ? 'table.copySuccess' : copyState === 'error' ? 'table.copyFailed' : 'table.copy')}
+              downloadLabel={t('table.downloadCsv')}
+              onCopy={handleCopy}
+              onDownload={() => downloadTableCsv(data, locale)}
+            />
           </div>
         </div>
       </div>
 
-      <TableQueryChip sql={sql} params={params} />
 
-      <dl className="rounded-lg border border-gray-600/80 bg-gray-900/60 divide-y divide-gray-700/50">
+      <dl data-single={columns.length === 1} className="scalar-values rounded-lg border border-gray-600/80 bg-gray-900/60 divide-y divide-gray-700/50">
         {columns.map((col) => (
           <div
             key={col.key}
@@ -104,6 +85,7 @@ export default function ScalarResultView({ data }: ScalarResultViewProps) {
           </div>
         ))}
       </dl>
+      <TableQueryChip sql={sql} params={params} />
     </div>
   );
 }
