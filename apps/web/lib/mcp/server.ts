@@ -45,7 +45,7 @@ function createServer() {
   const server = new McpServer({
     name: "mcp-nexus-firebird",
     version: "1.1.0",
-    description: "MCP server with Firebird read-only tools and demo weather tools.",
+    description: "Legacy embedded server with read-only Firebird tools and demo tools. The standalone MCP Nexus server provides Gedemin accounting tools.",
     title: "MCP Nexus",
   }, {
     capabilities: { 

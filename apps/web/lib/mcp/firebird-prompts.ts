@@ -59,7 +59,7 @@ export function registerFirebirdPrompts(server: McpServer): void {
     {
       title: 'Query table rows',
       description:
-        'Fetch a limited row sample from any Firebird table (rendered as UI table)',
+        'Preview a limited sample of rows from a table in the connected Gedemin database.',
       argsSchema: {
         tableName: z
           .string()

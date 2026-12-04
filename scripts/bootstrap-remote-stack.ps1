@@ -11,7 +11,7 @@
 
   Architecture this script targets:
     - mcp-server + web  → Docker containers on this Windows host
-    - Firebird          → another LAN host (NODE_FB_* in .env)
+    - Gedemin database  → Firebird 5 on another LAN host (NODE_FB_* in .env)
     - Gedemin           → same Windows host as Docker (:9080)
 
 .EXAMPLE
@@ -28,7 +28,7 @@
 param(
   [string] $RepoRoot = 'C:\Git\MCP-Nexus-v2',
   [string] $GitUrl = 'https://github.com/hirurg-lybitel/MCP-Nexus.git',
-  [string] $Branch = 'feature/mcp-v2',
+  [string] $Branch = 'main',
   [string] $Fb5Path = 'C:\FB5',
   [switch] $NonInteractive,
   [switch] $SkipWingetInstall,

@@ -25,7 +25,7 @@ export function registerRunSqlTool(server: McpServer): void {
     {
       title: 'Run read-only SQL',
       description:
-        'Execute a read-only SQL query against the Firebird database. ' +
+        'Execute a read-only SQL query against the connected Gedemin database on Firebird 5. ' +
         'Discover unfamiliar tables with search_tables and describe_table before querying. Use search_fields to find columns. ' +
         'For catalog counts, count all matching records. Apply status, active/archive or date filters only if the question specifies them. ' +
         'Send one statement without a trailing semicolon. ' +

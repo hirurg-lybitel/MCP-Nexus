@@ -23,7 +23,7 @@ export function registerFirebirdPrompts(server: McpServer) {
 
   server.registerPrompt('query_table_rows', {
     title: 'Query table rows',
-    description: 'Fetch a small read-only sample from a Firebird table.',
+    description: 'Fetch a small read-only sample from a table in the connected Gedemin database.',
     argsSchema: z.object({
       tableName: z.string().trim().regex(/^[A-Za-z][A-Za-z0-9_$]*$/)
         .describe('Firebird table name, e.g. GD_GOOD or GD_UNIT'),

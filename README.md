@@ -1,34 +1,20 @@
 # 🔌 MCP Nexus
 
-> A comprehensive demonstration of Model Context Protocol (MCP) server with universal access capabilities
+> Read-only MCP server and chat for Gedemin accounting databases on Firebird 5.
 
 [![Next.js](https://img.shields.io/badge/Next.js-16-black)](https://nextjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.3-blue)](https://www.typescriptlang.org/)
-[![MCP](https://img.shields.io/badge/MCP-1.25.3-green)](https://modelcontextprotocol.io/)
+[![Database](https://img.shields.io/badge/Gedemin-Firebird_5-green)](#supported-database)
 
-## 🌟 Overview
+## Overview
 
-**MCP Nexus** is a Next.js application that showcases a fully-featured Model Context Protocol (MCP) server implementation. The project demonstrates how to build an MCP server that can be accessed from multiple entry points, making it a versatile solution for integrating AI capabilities into your applications.
+MCP Nexus connects the web chat and external Model Context Protocol (MCP) clients to a Gedemin accounting database on Firebird 5. Use it to look up account balances, review turnover for a period and find the documents behind a posting. The chat can present results as a table or chart.
 
-## ✨ Key Features
+### Supported database
 
-### 🔄 Universal Access
+The accounting tools use Gedemin's chart of accounts, postings and document tables (`AC_*` and `GD_*`). The catalog uses Gedemin metadata (`AT_*`) for local names and references where available. Some catalog operations and read-only SQL queries can work with other Firebird schemas. Accounting support is specific to Gedemin.
 
-The primary strength of this project is its ability to provide MCP server access through **all possible channels**:
-
-- **🌐 External Clients** - Connect from external tools like Cursor, Claude Desktop, or any MCP-compatible client
-- **💻 Client-Side Access** - Use MCP tools directly from your Next.js client components
-- **⚙️ Server-Side Access** - Leverage MCP capabilities in your Next.js API routes and server components
-
-This multi-channel approach makes MCP Nexus a complete reference implementation for building production-ready MCP servers that can be integrated anywhere in your stack.
-
-## 🚀 Live Demo
-
-Try the public deployment here:  
-👉 https://mcp-nexus-fgka.onrender.com/
-
-- `/api/health-check` → should return `OK`
-- MCP endpoints require `MCP_API_KEY` (see [Connecting external clients](#connecting-external-clients))
+Most tools read the database directly. Running a saved Gedemin report with `run_report_config` additionally requires a Gedemin report worker connected to the same database.
 
 ## 🚀 Getting Started
 
@@ -36,6 +22,7 @@ Try the public deployment here:
 
 - **Node.js** 25 or higher
 - **pnpm** 10 or higher
+- A Gedemin accounting database on Firebird 5 and a database user with read access
 
 ### Installation
 
@@ -45,7 +32,7 @@ pnpm install
 
 ### Environment Variables
 
-Copy [`apps/web/.env.example`](apps/web/.env.example) to `apps/web/.env` and adjust values:
+For local development, create `.env` in the repository root so both the MCP server and web chat load it. For the two-container deployment, use the [stack environment template](.env.stack.example).
 
 ```bash
 # Server Configuration
@@ -64,23 +51,23 @@ OPENAI_PROJECT_KEY=proj_...
 # MCP access control (required in production)
 MCP_API_KEY=generate-a-long-random-secret
 
-# Firebird (optional — enables Firebird MCP tools: search_tables, list_tables, describe_table, execute_sql)
+# Gedemin accounting database on the Firebird 5 host
 ISC_USER=SYSDBA
 ISC_PASSWORD=your_password
 NODE_FB_HOST=localhost
 NODE_FB_PORT=3050
-NODE_FB_DB=D:/path/to/database.fdb
+NODE_FB_DB=D:/path/to/gedemin.fdb
 # FIREBIRD_MAX_ROWS=500
 # FIREBIRD_QUERY_TIMEOUT_MS=30000
 # FIREBIRD_SQL_DIALECT=3
 ```
 
 
-Set `MCP_API_KEY` to a long random secret before deploying. In production the MCP server rejects unauthenticated requests. The web UI must verify this key in **Settings**; the BFF at `/api/mcp` forwards the client `Authorization` header and does not inject the key automatically.
+Set `MCP_API_KEY` to a long random secret before deploying. Sign in with that key at the LAN gateway, or verify it in **Settings** when accessing the web client directly.
 
 The chat reads `OPENAI_API_KEY` from the web server environment. Users authenticate through MCP.
 
-The `.env` file is in `.gitignore`. Without Firebird variables the MCP server still starts; Firebird tools return a clear configuration error.
+The `.env` file is in `.gitignore`. The v2 server checks that the database connection settings are present at startup. `NODE_FB_DB` is a path or alias on the Firebird host.
 
 ### Firebird native driver (Windows / local dev)
 
@@ -111,26 +98,18 @@ pnpm firebird:smoke
 
 ### Development
 
-Start the development environment (runs both Next.js app and MCP server):
+Build the database package and start the v2 MCP server and web chat in separate terminals from the repository root:
 
 ```bash
-pnpm dev
+pnpm --filter @mcp-nexus/db-firebird build
+pnpm --filter @mcp-nexus/mcp-server start:http
 ```
 
-The application will be available at `http://{host}:{port}`, and the MCP server will be running in parallel on `MCP_PORT` (default `4005`).
-
-The web UI connects to MCP through a **BFF route** at `/api/mcp` (`apps/web/app/api/mcp/route.ts`). After you verify your MCP key in Settings, the browser sends `Authorization: Bearer <key>` on each MCP request; the BFF validates it and forwards to the MCP server.
-
-
-### Running Specific Components
-
 ```bash
-# Run only the Next.js app
-pnpm --filter web dev:next
-
-# Run only the MCP server
 pnpm --filter web dev
 ```
+
+Open `http://localhost:4004/chat`. The chat forwards MCP requests through `/api/mcp` to the server on port 4005. External clients can use the same server over HTTP or launch it over stdio. [MCP server setup](apps/mcp-server/README.md)
 
 ### Cleanup
 
@@ -149,7 +128,11 @@ This will remove:
 
 ## Docker deployment
 
-### Local build (development)
+### Gedemin stack
+
+The supported accounting stack runs the web chat and v2 MCP server as separate services. Configure the Gedemin database connection before running `pnpm docker:stack:up`. The Windows deployment guide also covers the report worker. [Deployment guide](docs/deploy-remote-docker-stack.md)
+
+### Web image for local development
 
 Build and run from source on your machine. Secrets come from `apps/web/.env` at **runtime** only (not baked into the image).
 
@@ -209,7 +192,7 @@ docker compose -f docker-compose.prod.yaml pull
 docker compose -f docker-compose.prod.yaml --env-file .env up -d
 ```
 
-Ensure the VPS can reach your Firebird host (`NODE_FB_HOST`). A LAN IP will not work from a public server without VPN or a tunnel.
+Configure the web container with `MCP_UPSTREAM_URL` pointing to the v2 server. Ensure the MCP server can reach the Gedemin database host (`NODE_FB_HOST`). A LAN IP will not work from a public server without VPN or a tunnel.
 
 ## 🛠️ API Endpoints
 
@@ -246,20 +229,21 @@ Add to [`.cursor/mcp.json`](.cursor/mcp.json):
 }
 ```
 
-Set `MCP_API_KEY` in your environment (or Cursor env) to match `apps/web/.env`.
+Set `MCP_API_KEY` in your environment (or Cursor env) to match the key on the MCP server.
 
-## Firebird MCP server (read-only, portable)
+## Gedemin MCP server
 
-Exposed at `http://localhost:4005/mcp` — usable from Cursor, VS Code, or any MCP client. Requires `Authorization: Bearer <MCP_API_KEY>` when the key is configured.
+Connect an MCP client to `http://localhost:4005/mcp` with `Authorization: Bearer <MCP_API_KEY>`. The following tools are available from the standalone v2 server.
 
-| Tool | Description |
-|------|-------------|
-| `search_tables` | Search `AT_RELATIONS` by title / name (e.g. «групп товар») |
-| `list_tables` | User tables (`RDB$RELATIONS` + titles from `AT_RELATIONS`) |
-| `describe_table` | Columns + `refTable` for FK fields from `AT_FIELDS` / RDB$ |
-| `execute_sql` | Read-only SQL; validates table names before run |
+| Tool | Purpose |
+|------|---------|
+| `get_chart_of_accounts`, `get_balance`, `get_trial_balance` | Read the Gedemin chart of accounts, balances and period turnover |
+| `get_documents`, `get_document` | Find documents and inspect their postings |
+| `list_report_configs`, `run_report_config` | Find saved report configurations and run one through the Gedemin worker |
+| `search_tables`, `list_tables`, `describe_table`, `search_fields` | Explore tables, columns and labels in the connected database |
+| `run_sql` | Execute a validated, read-only Firebird query |
 
-Database access lives in [`packages/db-firebird`](packages/db-firebird). MCP wiring: [`apps/web/lib/mcp/firebird-tools.ts`](apps/web/lib/mcp/firebird-tools.ts).
+Database access lives in [db-firebird](packages/db-firebird). The [v2 tool implementations](apps/mcp-server/src/tools/) are registered by the [standalone MCP server](apps/mcp-server/src/create-server.ts). The optional legacy server embedded in the web app exposes a smaller catalog and calls its SQL tool `execute_sql`.
 
 ### Read-only guarantees
 
@@ -271,7 +255,7 @@ All SQL goes through a single executor ([`ReadQueryExecutor`](packages/db-firebi
 4. **D14** — `getCompatibilityProfile()` probes UDFs used by computed fields and lists `unavailableTables` when modules are missing.
 3. **Dialect guard** ([`assertDialectCompatibleSql`](packages/db-firebird/src/infrastructure/firebird-sql-dialect-guard.ts)) — target is **Firebird 5** (`FIREBIRD_SQL_DIALECT=3` by default): CTE, `WITH RECURSIVE`, window functions, `OFFSET/FETCH` allowed. Clients on Firebird 2.5 must upgrade the database. Legacy `FIREBIRD_SQL_DIALECT=2.5` is a local override only. Mirror the value in `NEXT_PUBLIC_FIREBIRD_SQL_DIALECT` for the chat system prompt.
 4. **Firebird transaction** — every query runs in `accessMode: 'READ_ONLY'`.
-5. **Preflight on `execute_sql`** — table names validated against the schema; `SELECT *` blocked on tables with sensitive columns; row and timeout limits.
+5. **Preflight on `run_sql` and legacy `execute_sql`** — table names validated against the schema; `SELECT *` blocked on tables with sensitive columns; row and timeout limits.
 
 There is **no** runtime switch to allow writes (`FIREBIRD_ALLOW_WRITE` is not implemented).
 
@@ -298,7 +282,7 @@ pnpm --filter @mcp-nexus/db-firebird test:integration   # needs Firebird in apps
 
 ## MCP-Nexus web agent (host-only tools)
 
-Registered in the Next.js chat (`GptFunctions`), not on the Firebird MCP server:
+The Next.js chat registers these host tools in `GptFunctions`.
 
 | Tool | Description |
 |------|-------------|
@@ -307,7 +291,7 @@ Registered in the Next.js chat (`GptFunctions`), not on the Firebird MCP server:
 
 Implementation: [`apps/web/lib/agent/`](apps/web/lib/agent/).
 
-Cursor / external MCP clients: point to `http://localhost:4005/mcp` (see [`.cursor/mcp.json`](.cursor/mcp.json) `local-mcp`) — they get Firebird tools only; plan/present require the web assistant.
+Cursor / external MCP clients: point to `http://localhost:4005/mcp` (see [`.cursor/mcp.json`](.cursor/mcp.json) `local-mcp`) — they get the Gedemin MCP tools. Plan and presentation tools run inside the web assistant.
 
 ## 🛠️ Tech Stack
 
@@ -315,15 +299,8 @@ Cursor / external MCP clients: point to `http://localhost:4005/mcp` (see [`.curs
 - **Language**: TypeScript
 - **Monorepo**: Turbo
 - **Package Manager**: pnpm
-- **MCP SDK**: @modelcontextprotocol/sdk
-- **Database**: Firebird via `node-firebird-driver-native` (`@mcp-nexus/db-firebird`)
-
-## 🎯 Use Cases
-
-- **Learning MCP** - Understand how to implement MCP servers from scratch
-- **Integration Reference** - See how to integrate MCP into Next.js applications
-- **Multi-Channel Access** - Learn how to enable MCP access from client, server, and external tools
-- **Development Template** - Use as a starting point for your own MCP-powered applications
+- **MCP SDK**: `@modelcontextprotocol/server` (v2 server), `@modelcontextprotocol/sdk` (web client)
+- **Database**: Gedemin on Firebird 5 via `node-firebird-driver-native` (`@mcp-nexus/db-firebird`)
 
 ## 📚 Learn More
 
@@ -334,7 +311,3 @@ Cursor / external MCP clients: point to `http://localhost:4005/mcp` (see [`.curs
 ## 📄 License
 
 This project is open source and available for educational and development purposes.
-
----
-
-**Built with ❤️ to demonstrate the power of universal MCP access**

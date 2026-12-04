@@ -1,12 +1,12 @@
 # Развёртывание MCP Nexus v2 на удалённом Windows-сервере (Docker)
 
-Пошаговая инструкция для рабочей схемы:
+Подключите MCP-сервер к учётной базе Гедымина на Firebird 5. Счета, проводки и документы читаются напрямую из базы. Для запуска сохранённых отчётов в этой схеме используется отдельный воркер Гедымина.
 
 | Компонент | Где работает |
 |-----------|-------------|
 | **mcp-server** (HTTP MCP `:4005`) | Docker-контейнер на Windows-хосте |
 | **web** (чат UI `:4004`) | Отдельный Docker-контейнер на том же хосте |
-| **Firebird 5** (база) | Другой компьютер в LAN |
+| **Firebird 5** (учётная база Гедымина) | Другой компьютер в LAN |
 | **Gedemin** (воркер отчётов `:9080`) | Windows на том же хосте, что и контейнеры (не в Docker) |
 
 ```mermaid
@@ -14,11 +14,11 @@ flowchart LR
   User[Browser_or_MCP_client] --> Web["web :4004"]
   User --> McpHttp["mcp-server :4005"]
   Web --> McpHttp
-  McpHttp --> FB["Firebird LAN host"]
+  McpHttp --> FB["База Гедымина · Firebird 5"]
   McpHttp --> Ged["Gedemin host :9080"]
 ```
 
-Репозиторий: ветка `feature/mcp-v2` (или актуальный релиз с `docker-compose.stack.yaml`).  
+Репозиторий: ветка `main` (или актуальный релиз с `docker-compose.stack.yaml`).
 Целевой каталог на сервере (пример): `C:\Git\MCP-Nexus-v2`.
 
 ### Быстрый путь (один скрипт)
@@ -70,7 +70,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\bootstrap-remote-stack.ps1 -S
 cd C:\Git
 git clone https://github.com/hirurg-lybitel/MCP-Nexus.git MCP-Nexus-v2
 cd MCP-Nexus-v2
-git checkout feature/mcp-v2
+git checkout main
 git pull
 ```
 
@@ -79,7 +79,7 @@ git pull
 ```powershell
 cd C:\Git\MCP-Nexus-v2
 git fetch origin
-git checkout feature/mcp-v2
+git checkout main
 git pull
 ```
 

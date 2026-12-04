@@ -1,6 +1,8 @@
 # `@mcp-nexus/mcp-server`
 
-MCP-сервер версии 2 для учётной системы Гедымин (Firebird). SDK `@modelcontextprotocol/server` 2.4, протоколы 2026-07-28 и 2025 (stateless).
+MCP-сервер версии 2 предоставляет доступ на чтение к учётной базе Гедымина на Firebird 5. Инструменты счетов, проводок и документов используют таблицы платформы (`AC_*`, `GD_*`). Каталог может читать системные метаданные Firebird без подписей из `AT_*`. Запуск сохранённых отчётов (`run_report_config`) дополнительно требует воркер Гедымина.
+
+SDK `@modelcontextprotocol/server` 2.4, протоколы 2026-07-28 и 2025 (stateless).
 
 ## Запуск
 
@@ -70,7 +72,7 @@ HTTP: URL `http://127.0.0.1:4005/mcp`, заголовок `Authorization: Bearer
 
 ## Docker (stack on WORKING)
 
-Firebird stays on another LAN host. Gedemin runs on the Windows Docker host (:9080). Two containers: this MCP server and `apps/web` as BFF client.
+The Gedemin accounting database runs on Firebird 5 on another LAN host. Gedemin runs on the Windows Docker host (:9080). Two containers: this MCP server and `apps/web` as BFF client.
 
 ```bash
 # from repo root — copy .env.stack.example to .env and fill secrets

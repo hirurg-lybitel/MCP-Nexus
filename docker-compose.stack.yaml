@@ -1,5 +1,5 @@
 # MCP Nexus stack on WORKING (Docker Desktop)
-# - Firebird: external LAN (NODE_FB_*)
+# - Gedemin accounting database: Firebird 5 on the LAN (NODE_FB_*)
 # - Gedemin: on the Windows host :9080 (host.docker.internal)
 # - mcp-server + web: this compose
 services:

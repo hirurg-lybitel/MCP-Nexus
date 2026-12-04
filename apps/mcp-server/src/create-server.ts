@@ -32,7 +32,7 @@ export const SERVER_INFO = {
   version: '0.3.0',
   title: 'MCP Nexus (Gedemin)',
   description:
-    'Read-only MCP server for the Gedemin accounting platform on Firebird.',
+    'Read-only MCP server for Gedemin accounting databases on Firebird 5.',
 } as const;
 
 /** Fresh server instance for one stdio connection or one HTTP request. */

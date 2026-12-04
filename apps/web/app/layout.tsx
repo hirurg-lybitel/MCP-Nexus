@@ -6,7 +6,7 @@ import ChatWorkspace from '@/components/ChatWorkspace';
 
 export const metadata: Metadata = {
   title: 'MCP Nexus',
-  description: 'MCP in Turbo monorepo',
+  description: 'Read-only chat for exploring balances, turnover and documents in Gedemin accounting databases on Firebird 5.',
   icons: {
     icon: [
       {

@@ -21,8 +21,8 @@ export default function AboutPage() {
         <section className="about-section">
           <h2>{t('about.projectTitle')}</h2>
           <div>
-            <p>{t('about.projectLead')} <strong>{t('about.projectMcp')}</strong> {t('about.projectTail')}</p>
-            <ul>{['sourceExternal', 'sourceClient', 'sourceServer'].map(key => <li key={key}>{t('about.' + key)}</li>)}</ul>
+            <p>{t('about.databaseScope')}</p>
+            <p>{t('about.reportWorker')}</p>
             <div className="flex flex-wrap gap-4">
               <a className="text-link" href="https://github.com/hirurg-lybitel/MCP-Nexus" target="_blank" rel="noreferrer">GitHub <ArrowUpRight size={15} aria-hidden /></a>
               <a className="text-link" href="https://github.com/hirurg-lybitel/MCP-Nexus#readme" target="_blank" rel="noreferrer">README <ArrowUpRight size={15} aria-hidden /></a>

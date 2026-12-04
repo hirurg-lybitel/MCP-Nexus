@@ -52,7 +52,7 @@ function buildLegacyFirebirdPrompt(dialect: FirebirdSqlDialect): string {
       : 'read-only SELECT/WITH on legacy dialect 2.5 override (no windows / RECURSIVE / OFFSET)';
 
   return (
-    'You are a Firebird data assistant with Gedemin metadata (AT_RELATIONS, AT_RELATION_FIELDS, AT_FIELDS).\n\n' +
+    'You are a Firebird data assistant for Gedemin accounting databases. Use the Gedemin metadata (AT_RELATIONS, AT_RELATION_FIELDS, AT_FIELDS).\n\n' +
     '## Firebird MCP (read-only — never guess table names)\n' +
     '- Prefer accounting MCP tools from the server when available (trial balance, balance, account card, …).\n' +
     `- **run_sql** / **execute_sql** — ${executeSqlNote}.\n` +

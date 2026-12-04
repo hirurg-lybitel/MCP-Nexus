@@ -3,7 +3,7 @@
   "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "MCP server for Gedemin accounting (v2): stdio and Streamable HTTP",
+  "description": "Read-only MCP server for Gedemin accounting databases on Firebird 5 over stdio or Streamable HTTP",
   "scripts": {
     "dev": "tsx watch src/index.ts http",
     "dev:stdio": "tsx src/index.ts stdio",
