@@ -21,6 +21,7 @@ import {
   type AccountNameIndex,
 } from '../lib/account-names.js';
 import { resolveActiveChart } from '../lib/active-chart.js';
+import { readBalanceSnapshotDate } from '../lib/balance-snapshot-date.js';
 import { addMoney, formatMoney } from '../lib/money.js';
 import {
   accountKeyParam,
@@ -31,7 +32,14 @@ import {
   allHoldingCompaniesParam,
 } from '../lib/report-params.js';
 import { mapDbError, toolFailure, toolSuccess } from '../lib/tool-result.js';
+import {
+  buildHistoricalTrialBalanceSql,
+  groupExpandedAccounts,
+  trialBalanceAnalyticsSql,
+} from '../lib/trial-balance-sql.js';
 import { resolveWorkingCompany } from '../lib/working-company.js';
+
+const MAX_SNAPSHOT_LOOKBACK_DAYS_FOR_WORKER = 365;
 
 const inputSchema = z.object({
   companyKey: companyKeyParam,
@@ -75,6 +83,7 @@ const outputSchema = z.object({
   accountAliases: z.array(z.string()).optional(),
   accounts: z.array(z.record(z.string(), z.unknown())).optional(),
   totals: z.record(z.string(), z.unknown()).optional(),
+  turnoverByBranch: z.array(z.record(z.string(), z.unknown())).optional(),
   rowCount: z.number().optional(),
   dataCutoff: z.string().nullable().optional(),
   appliedFilters: z.record(z.string(), z.unknown()).optional(),
@@ -166,6 +175,16 @@ function buildTotals(accounts: Record<string, unknown>[]) {
     end_credit: sum('END_CREDIT'),
     account_count: accounts.length,
   };
+}
+
+function branchTurnovers(accounts: Record<string, unknown>[], aliasTokens: AliasFilterToken[]) {
+  const branches = aliasTokens.filter(token => token.kind === 'prefix');
+  if (!branches.length) return undefined;
+  return branches.map(token => {
+    const rows = accounts.filter(row => aliasMatchesFilter(rowAlias(row), [token]));
+    const { debit, credit } = buildTotals(rows);
+    return { alias: token.value, debit, credit, accountCount: rows.length };
+  });
 }
 
 /** Procedure rows use lowercase aliases — normalize money field names for totals. */
@@ -290,25 +309,57 @@ async function viaWorker(args: TrialBalanceParams) {
       : {}),
     accounts,
     totals: buildTotals(accounts),
+    turnoverByBranch: branchTurnovers(accounts, args.aliasTokens),
     rowCount: accounts.length,
     appliedFilters: appliedFilters(args),
   });
 }
 
-async function viaProcedure(args: TrialBalanceParams) {
-  const { requireDbServices } = await import('@mcp-nexus/db-firebird');
-  const db = requireDbServices();
-  const dontInMove = args.includeInternal ? 0 : 1;
+export function buildTrialBalanceFallbackSql(args: Pick<TrialBalanceParams,
+  'dateBegin' | 'dateEnd' | 'companyKey' | 'accountKey' | 'includeInternal' | 'allHoldingCompanies'
+>): string {
   const allHolding = args.allHoldingCompanies ? 1 : 0;
-  const sql = `
+  // Gedemin excludes a matched pair only for an explicitly internal operation.
+  // DONTINMOVE=1 in the base procedure applies a broader match (OR instead of AND).
+  const internalMovements = args.includeInternal ? '' : `
+  AND EXISTS (
+    SELECT 1
+    FROM ac_entry other
+    JOIN ac_transaction operation ON operation.id = other.transactionkey
+    WHERE other.recordkey = e.recordkey
+      AND other.accountpart <> e.accountpart
+      AND other.accountkey = e.accountkey
+      AND operation.isinternal = 1
+      AND other.creditncu = e.debitncu AND other.debitncu = e.creditncu
+      AND other.creditcurr = e.debitcurr AND other.debitcurr = e.creditcurr
+  )`;
+  const holdingScope = args.allHoldingCompanies ? `
+    OR e.companykey IN (SELECT h.companykey FROM gd_holding h WHERE h.holdingkey = ${args.companyKey})` : '';
+  const turnoverAdjustment = args.includeInternal ? '' : `
+WITH internal_movements AS (
+  SELECT e.accountkey,
+    SUM(e.debitncu) AS debit_ncu, SUM(e.creditncu) AS credit_ncu
+  FROM ac_entry e
+  JOIN ac_account a ON a.id = e.accountkey
+  JOIN ac_account root ON root.id = ${args.accountKey}
+  WHERE a.lb >= root.lb AND a.rb <= root.rb
+    AND e.entrydate >= DATE '${args.dateBegin}' AND e.entrydate <= DATE '${args.dateEnd}'
+    AND (e.companykey = ${args.companyKey}${holdingScope})${internalMovements}
+  GROUP BY e.accountkey
+)`;
+  const net = (column: string, internal: string) => args.includeInternal
+    ? `COALESCE(p.${column}, 0)`
+    : `(COALESCE(p.${column}, 0) - COALESCE(i.${internal}, 0))`;
+  return `
+${turnoverAdjustment}
 SELECT
   alias AS account_alias,
   name AS account_name,
   id AS account_id,
   CAST(ncu_begin_debit AS NUMERIC(18,4)) AS begin_debit,
   CAST(ncu_begin_credit AS NUMERIC(18,4)) AS begin_credit,
-  CAST(ncu_debit AS NUMERIC(18,4)) AS debit,
-  CAST(ncu_credit AS NUMERIC(18,4)) AS credit,
+  CAST(${net('ncu_debit', 'debit_ncu')} AS NUMERIC(18,4)) AS debit,
+  CAST(${net('ncu_credit', 'credit_ncu')} AS NUMERIC(18,4)) AS credit,
   CAST(ncu_end_debit AS NUMERIC(18,4)) AS end_debit,
   CAST(ncu_end_credit AS NUMERIC(18,4)) AS end_credit,
   offbalance
@@ -319,11 +370,26 @@ FROM ac_circulationlist_bal(
   ${allHolding},
   ${args.accountKey},
   0,
-  ${dontInMove}
-)
+  0
+) p
+${args.includeInternal ? '' : 'LEFT JOIN internal_movements i ON i.accountkey = p.id'}
+WHERE COALESCE(p.ncu_begin_debit, 0) <> 0 OR COALESCE(p.ncu_begin_credit, 0) <> 0
+   OR ${net('ncu_debit', 'debit_ncu')} <> 0 OR ${net('ncu_credit', 'credit_ncu')} <> 0
+   OR COALESCE(p.ncu_end_debit, 0) <> 0 OR COALESCE(p.ncu_end_credit, 0) <> 0
 ORDER BY 1`;
+}
 
-  const result = await db.executeSql.run(sql);
+async function viaSql(args: TrialBalanceParams, closeDate?: string) {
+  const { requireDbServices } = await import('@mcp-nexus/db-firebird');
+  const db = requireDbServices();
+  let sql = buildTrialBalanceFallbackSql(args);
+  if (closeDate) {
+    const metadata = await db.executeSql.run(trialBalanceAnalyticsSql(args.accountKey), undefined, {
+      applyRowLimit: false,
+    });
+    sql = buildHistoricalTrialBalanceSql(args, closeDate, groupExpandedAccounts(metadata.rows));
+  }
+  const result = await db.executeSql.run(sql, undefined, { applyRowLimit: false });
   const mapped = result.rows.map((row) =>
     normalizeProcedureRow(row as Record<string, unknown>)
   );
@@ -333,7 +399,7 @@ ORDER BY 1`;
   });
 
   return toolSuccess({
-    source: 'ac_circulationlist_bal',
+    source: closeDate ? 'ac_circulationlist_sql' : 'ac_circulationlist_bal',
     companyKey: args.companyKey,
     companyName: args.companyName,
     companyScope: args.companyScope,
@@ -348,6 +414,7 @@ ORDER BY 1`;
       : {}),
     accounts,
     totals: buildTotals(accounts),
+    turnoverByBranch: branchTurnovers(accounts, args.aliasTokens),
     rowCount: accounts.length,
     appliedFilters: appliedFilters(args),
   });
@@ -366,7 +433,8 @@ export function registerTrialBalanceTool(server: McpServer): void {
         'for revenue/profit/cost (accounts 90/99) prefer find_account then get_account_analysis or get_balance instead of a full-year OSB. ' +
         'Off-balance accounts are hidden by default (includeOffBalance=false). ' +
         'To limit to cash/settlements use accountAliases like ["50-62"] or ["50","51","60","62"] — do not pass a single group accountKey for a multi-branch range. ' +
-        'Preferred source: Gedemin worker TgdvAcctCirculationList (HTTP). ' +
+        'Uses Gedemin trial balance rules. Historical balances far from the snapshot are aggregated in Firebird. ' +
+        'Use for comparisons of account turnovers by period and for debit expense turnovers. Pass all requested accountAliases together and read turnoverByBranch for the separate amounts. For a comparison of months, call this once per month. ' +
         'Falls back to AC_CIRCULATIONLIST_BAL if the worker is unavailable. ' +
         'Do not recompute trial balance with run_sql.',
       inputSchema,
@@ -410,6 +478,11 @@ export function registerTrialBalanceTool(server: McpServer): void {
           aliasTokens: parseAliasFilterTokens(accountAliases),
         };
 
+        const closeDate = await readBalanceSnapshotDate(db).catch(() => null);
+        if (closeDate && Date.parse(closeDate) - Date.parse(args.dateBegin) > MAX_SNAPSHOT_LOOKBACK_DAYS_FOR_WORKER * 86_400_000) {
+          return await viaSql(params, closeDate);
+        }
+
         if (loadReportWorkerConfig()) {
           try {
             return await viaWorker(params);
@@ -420,14 +493,14 @@ export function registerTrialBalanceTool(server: McpServer): void {
                 error.code === 'WORKER_UNAVAILABLE' ||
                 error.code === 'WORKER_NOT_CONFIGURED'
               ) {
-                return await viaProcedure(params);
+                return await viaSql(params);
               }
               return toolFailure(error.code, error.message);
             }
             throw error;
           }
         }
-        return await viaProcedure(params);
+        return await viaSql(params);
       } catch (error) {
         if (error instanceof ReportWorkerError) {
           return toolFailure(error.code, error.message);

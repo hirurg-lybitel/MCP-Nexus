@@ -197,6 +197,7 @@
   "table": {
     "rowCountFew": "{{count}} rows",
     "noRows": "No rows returned.",
+    "queryResult": "Query result",
     "rowCountOne": "{{count}} row",
     "rowCountMany": "{{count}} rows",
     "truncated": "(truncated)",
@@ -244,6 +245,10 @@
   "settings": {
     "title": "Settings",
     "subtitle": "Configure access keys for OpenAI chat and MCP server connections.",
+    "personalSubtitle": "Set your chat preferences and notifications.",
+    "sessionTitle": "Web chat access",
+    "sessionDescription": "The server manages the model and database connections.",
+    "signOut": "Sign out",
     "openAiTitle": "OpenAI Configuration",
     "openAiDescription": "Enter your personal access token for the GPT proxy. It is saved locally in your browser session.",
     "tokenPlaceholder": "Enter token (e.g. QgUSEaduJBT3B...)",
@@ -273,7 +278,7 @@
     "notificationsPermissionDenied": "Browser notifications are blocked. Re-enable them in your browser's site settings for this page.",
     "notificationsUnsupported": "Notifications are not supported in this browser.",
     "developerTitle": "Developer",
-    "developerDescription": "When enabled, expanded tool panels include raw input/output JSON. Firebird activity summaries (search, schema, SQL) are always visible in chat. Tables, query plans, and assistant replies are always visible.",
+    "developerDescription": "Show tool calls in the chat. Expand a call to inspect its inputs and results.",
     "developerMode": "Developer mode",
     "navTitle": "Navigation",
     "goToChat": "Go to Chat",

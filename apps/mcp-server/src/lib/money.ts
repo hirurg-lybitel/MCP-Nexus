@@ -28,6 +28,11 @@ export function subMoney(a: string, b: string): string {
   return fromScaled(toScaled(a) - toScaled(b));
 }
 
+export function compareMoney(a: string, b: string): number {
+  const difference = toScaled(a) - toScaled(b);
+  return difference < 0n ? -1 : difference > 0n ? 1 : 0;
+}
+
 function toScaled(raw: string): bigint {
   const s = raw.trim().replace(',', '.');
   if (!s || s === '-' || s === '.' || s === '-.') return 0n;

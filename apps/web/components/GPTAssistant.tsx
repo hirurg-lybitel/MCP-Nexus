@@ -26,6 +26,7 @@ import { executeAgentTool } from '@/lib/agent/execute-agent-tool';
 import { AgentToolName, isAgentTool } from '@/lib/agent/tool-names';
 import { shouldShowToolCallPanel } from '@/lib/chat/tool-ui';
 import { GptFunctionName, GptFunctions } from '@/lib/openai/functions';
+import { selectMcpToolsForQuestion } from '@/lib/agent/functions';
 import { Message, QueryPlanData, Tool } from '@/types';
 import { getHoroscope } from '@/lib/openai/actions';
 import { useTokenStore } from '@/stores/useTokenStore';
@@ -37,9 +38,10 @@ import ConfirmDialog from './ConfirmDialog';
 import { McpPrompt } from '@/lib/mcp/client';
 import Button from './basic/Button';
 import { parseQueryPlanFromToolResult } from '@/lib/chat/parse-query-plan';
-import { parseTableFromToolResult } from '@/lib/chat/parse-tool-table';
+import { FinalSqlResult, isSqlQueryTool, parseTableFromToolResult } from '@/lib/chat/parse-tool-table';
+import { parseAccountingToolTable } from '@/lib/chat/parse-accounting-table';
 import { stripMarkdownTables } from '@/lib/chat/strip-markdown-tables';
-import { buildSystemPrompt } from '@/lib/chat/system-prompt';
+import { buildSystemPrompt, SQL_RESULT_EXPLANATION } from '@/lib/chat/system-prompt';
 import { TurnUsageAccumulator } from '@/lib/chat/turn-usage';
 import { projectToolResultForModel } from '@/lib/agent/agent-tool-projector';
 import { toolResultPayload } from '@/lib/chat/tool-result-payload';
@@ -119,11 +121,14 @@ export default function GPTAssistant({ active }: { active: boolean }) {
     isConnecting,
     authRequired: mcpAuthRequired,
     mcpKeyVerified,
+    managedOpenAi,
     callTool,
     getPrompt,
     instructions: mcpInstructions,
     error: mcpError,
   } = useMcpAdapter();
+  const openAiReady = managedOpenAi || Boolean(token);
+  const canAsk = openAiReady && (!managedOpenAi || isConnected);
 
   const filteredPrompts = useMemo(() => {
     return prompts.filter((p) =>
@@ -392,7 +397,7 @@ export default function GPTAssistant({ active }: { active: boolean }) {
   }
 
   async function runTurn(userMessage: Message, retry = false) {
-    if (!ready || !token || activeTurn.current) return;
+    if (!ready || !canAsk || activeTurn.current) return;
 
     const controller = new AbortController();
     const { signal } = controller;
@@ -439,20 +444,27 @@ export default function GPTAssistant({ active }: { active: boolean }) {
         { role: 'user', content: userMessage.content },
       ];
       let tablePresented = false;
+      const finalSql = new FinalSqlResult();
+      const toolsForTurn = selectMcpToolsForQuestion(userMessage.content, mcpTools);
 
       async function requestChoice() {
         const request: ChatCompletionCreateParamsBase = {
           ...GPT_MODEL_GENERAL,
-          tools: [...GptFunctions, ...mcpTools],
-          messages: conversation,
+          tools: [...GptFunctions, ...toolsForTurn],
+          messages: finalSql.hasRows()
+            ? [...conversation, { role: 'system', content: SQL_RESULT_EXPLANATION }]
+            : conversation,
         };
         const response = await fetch('/api/openai', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ ...request, security_key: token }),
+          body: JSON.stringify({ ...request, ...(managedOpenAi ? {} : { security_key: token }) }),
           signal,
         });
         if (!response.ok) {
+          if (response.status === 401 && response.headers.get('x-mcp-login-required') === '1') {
+            window.location.reload();
+          }
           if (response.status === 401 || response.status === 403) throw new ChatRequestError('chat.requestAuth');
           if (response.status === 429) throw new ChatRequestError('chat.requestRateLimit');
           throw new ChatRequestError('chat.requestFailed');
@@ -496,12 +508,18 @@ export default function GPTAssistant({ active }: { active: boolean }) {
             updatePlan((plan) => markPlanStepRunning(plan, name));
             const input = JSON.parse(call.function.arguments) as Record<string, unknown>;
             toolMessage.toolInput = input;
-            result = await processTool(name, input, signal);
+            const sqlPresentation = name === AgentToolName.PresentQueryResult
+              ? finalSql.present(input)
+              : undefined;
+            result = sqlPresentation ? JSON.stringify(sqlPresentation) : await processTool(name, input, signal);
             signal.throwIfAborted();
             turnUsage.recordToolCall(name);
 
             const plan = parseQueryPlanFromToolResult(name, result);
-            const table = parseTableFromToolResult(name, result);
+            const table = sqlPresentation ? null : parseTableFromToolResult(name, result);
+            const details = name === 'get_journal_order' ? parseAccountingToolTable(name, result, 'correspondence') : null;
+            const summary = name === 'get_account_analysis' ? parseAccountingToolTable(name, result, 'financial')
+              : name === 'compare_cash_coverage' ? parseAccountingToolTable(name, result, 'coverage') : null;
             const entries: Message[] = [];
             if (shouldShowToolCallPanel(name)) {
               entries.push({ ...toolMessage, toolResult: sanitizeToolResultForUi(name, result) });
@@ -510,19 +528,20 @@ export default function GPTAssistant({ active }: { active: boolean }) {
               chat.updateMessages((messages) => messages.filter((message) => message.id !== planId));
               entries.push({ id: planId, role: 'assistant', content: '', timestamp: time, planData: plan, isUiMessage: true });
             }
-            if (table) {
+            for (const [view, data] of [['-summary', summary], ['', table], ['-correspondence', details]] as const) {
+              if (!data) continue;
               tablePresented = true;
               entries.push({
-                id: 'table-' + id + '-' + call.id,
+                id: 'table-' + id + '-' + call.id + view,
                 role: 'assistant',
                 content: '',
                 timestamp: time,
-                tableData: table,
+                tableData: data,
                 isUiMessage: true,
               });
             }
             chat.appendTurnMessages(id, entries);
-            if (!plan && (name !== AgentToolName.PresentQueryResult || table)) {
+            if (!plan && (name !== AgentToolName.PresentQueryResult || table || (sqlPresentation && !sqlPresentation.error))) {
               updatePlan((currentPlan) => markPlanStepCompleted(currentPlan, name));
             }
           } catch (error) {
@@ -537,6 +556,7 @@ export default function GPTAssistant({ active }: { active: boolean }) {
             }
           }
 
+          if (isSqlQueryTool(name)) finalSql.capture(toolMessage.toolInput ?? {}, result);
           conversation.push({
             role: 'tool',
             tool_call_id: call.id,
@@ -548,6 +568,18 @@ export default function GPTAssistant({ active }: { active: boolean }) {
 
       signal.throwIfAborted();
       updatePlan(markAllPlanStepsCompleted);
+      const sqlTable = finalSql.table(t('table.queryResult'));
+      if (sqlTable) {
+        tablePresented = true;
+        chat.appendTurnMessages(id, [{
+          id: 'table-sql-' + id,
+          role: 'assistant',
+          content: '',
+          timestamp: new Date(),
+          tableData: sqlTable,
+          isUiMessage: true,
+        }]);
+      }
       const content = choice.message.content || t('chat.noResponse');
       const finalContent = tablePresented ? stripMarkdownTables(content, locale) : content;
       chat.appendTurnMessages(id, [{
@@ -576,7 +608,7 @@ export default function GPTAssistant({ active }: { active: boolean }) {
   }
 
   const mcpKeyMissing = mcpAuthRequired && !mcpKeyVerified;
-  const showSetup = ready && (!token || mcpKeyMissing || Boolean(mcpError));
+  const showSetup = ready && (!canAsk || mcpKeyMissing || Boolean(mcpError));
 
   return (
     <div className="flex h-full w-full min-w-0 overflow-hidden">
@@ -646,14 +678,14 @@ export default function GPTAssistant({ active }: { active: boolean }) {
           ready={ready}
           messages={messages}
           pendingMessage={pendingMessage}
-          onRetry={token ? (message) => void runTurn(message, true) : undefined}
+          onRetry={canAsk ? (message) => void runTurn(message, true) : undefined}
           onSuggestFollowUp={handleSuggestFollowUp}
         >
           {showSetup && (
             <section aria-label={t('chat.setupTitle')} className="rounded-xl border border-blue-500/30 bg-blue-950/45 p-4 text-sm">
               <h2 className="mb-2 font-semibold text-blue-100">{t('chat.setupTitle')}</h2>
               <ul className="mb-3 space-y-1 text-gray-200">
-                <li>{t(token ? 'chat.openaiReady' : 'chat.openaiMissing')}</li>
+                <li>{t(openAiReady ? 'chat.openaiReady' : 'chat.openaiMissing')}</li>
                 <li>{t(isConnected ? 'chat.mcpReady' : mcpKeyMissing ? 'chat.mcpMissing' : isConnecting || !mcpError ? 'chat.mcpConnecting' : 'chat.mcpUnavailable')}</li>
               </ul>
               <Link href="/settings" className="inline-flex min-h-9 items-center rounded-lg border border-blue-400/50 px-3 font-semibold text-blue-200 hover:bg-blue-500/20">
@@ -706,7 +738,7 @@ export default function GPTAssistant({ active }: { active: boolean }) {
             onChange={handleInputChange}
             onKeyDown={handleInputKeyDown}
             loading={loading}
-            disabled={!ready || !token}
+            disabled={!ready || !canAsk}
             onSendMessage={handleSendMessage}
             onClearMessage={() => { setInput(''); setShowCommandMenu(false); inputRef.current?.focus(); }}
             onStop={handleStop}

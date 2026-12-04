@@ -6,6 +6,7 @@ import {
 } from '@mcp-nexus/report-worker';
 import * as z from 'zod/v4';
 import {
+  configClassesForFilter,
   reportClassForConfig,
   reportKindForClass,
 } from '../lib/report-config-kind.js';
@@ -22,7 +23,7 @@ const listInput = z.object({
   query: z
     .string()
     .optional()
-    .describe('Fragment of saved report config name'),
+    .describe('Fragment of the saved configuration name only. Omit when the question names only the organization or database.'),
   className: z
     .string()
     .optional()
@@ -36,6 +37,7 @@ const listInput = z.object({
 
 const listOutput = z.object({
   configs: z.array(z.record(z.string(), z.unknown())).optional(),
+  suggestedConfigs: z.array(z.record(z.string(), z.unknown())).optional(),
   rowCount: z.number().optional(),
   dataCutoff: z.string().nullable().optional(),
   error: z.string().optional(),
@@ -57,7 +59,7 @@ const runInput = z.object({
     .min(1)
     .max(5000)
     .optional()
-    .describe('Max data rows returned (default 500)'),
+    .describe('Optional preview cap. Omit for report generation or when the user asks how many rows the report contains. Default 500.'),
 });
 
 const runOutput = z.object({
@@ -85,6 +87,16 @@ function esc(literal: string): string {
   return literal.replace(/'/g, "''");
 }
 
+function normalizeReportAmounts(row: Record<string, unknown>) {
+  return Object.fromEntries(Object.entries(row).map(([field, value]) => [
+    field,
+    /^(NCU|CURR|EQ)_(?:(?:BEGIN|END)_)?(?:DEBIT|CREDIT)$/i.test(field)
+      && typeof value === 'string' && /^-?\d+,\d+$/.test(value.trim())
+      ? value.trim().replace(',', '.')
+      : value,
+  ]));
+}
+
 export function registerReportConfigTools(server: McpServer): void {
   server.registerTool(
     'list_report_configs',
@@ -93,6 +105,7 @@ export function registerReportConfigTools(server: McpServer): void {
       description:
         'List saved Gedemin accounting report configurations from AC_ACCT_CONFIG. ' +
         'Each row includes reportKind in Russian: ОСВ, журнал-ордер, карта счёта, анализ счёта. ' +
+        'Filter by report class, without query, when no configuration title is requested. An organization or database name is not a configuration name. When a name filter returns no matches, inspect suggestedConfigs or list by report class without query. ' +
         'TAccLedgerConfig = журнал-ордер (NOT ОСВ); TAccCirculationListConfig = ОСВ. ' +
         'Rows with showInExplorer=1 come first. Then call run_report_config with the id and a period.',
       inputSchema: listInput,
@@ -102,19 +115,17 @@ export function registerReportConfigTools(server: McpServer): void {
       const limit = args.limit ?? 50;
       const q = args.query?.trim();
       const className = args.className?.trim();
-      const filters: string[] = [];
-      if (q) {
-        filters.push(`UPPER(name) LIKE UPPER('%${esc(q)}%')`);
-      }
-      if (className) {
-        filters.push(`UPPER(classname) = UPPER('${esc(className)}')`);
-      }
-      const where = filters.length ? `WHERE ${filters.join(' AND ')}` : '';
+      const classFilter = className
+        ? `UPPER(classname) IN (${configClassesForFilter(className).map(name => `'${esc(name.toUpperCase())}'`).join(', ')})`
+        : '';
 
       try {
         const { requireDbServices } = await import('@mcp-nexus/db-firebird');
         const db = requireDbServices();
-        const result = await db.executeSql.run(`
+        const find = async (needle?: string) => {
+          const filters = [classFilter, needle ? 'name CONTAINING :needle' : ''].filter(Boolean);
+          const where = filters.length ? `WHERE ${filters.join(' AND ')}` : '';
+          const result = await db.executeSql.run(`
 SELECT FIRST ${limit}
   id,
   name,
@@ -123,25 +134,27 @@ SELECT FIRST ${limit}
   showinexplorer
 FROM ac_acct_config
 ${where}
-ORDER BY showinexplorer DESC, name, id`);
+ORDER BY showinexplorer DESC, name, id`, needle ? { needle } : undefined);
 
-        const configs = result.rows.map((row) => {
-          const r = row as Record<string, unknown>;
-          const cn = String(r.CLASSNAME ?? r.classname ?? '');
-          const reportClass = reportClassForConfig(cn);
-          return {
-            id: r.ID ?? r.id,
-            name: String(r.NAME ?? r.name ?? ''),
-            className: cn,
-            reportKind: reportKindForClass(cn),
-            reportClass,
-            supported: Boolean(reportClass),
-            folder: r.FOLDER ?? r.folder ?? null,
-            showInExplorer: Number(r.SHOWINEXPLORER ?? r.showinexplorer ?? 0),
-          };
-        });
+          return result.rows.map((r) => {
+            const cn = String(r.CLASSNAME ?? r.classname ?? '');
+            const reportClass = reportClassForConfig(cn);
+            return {
+              id: r.ID ?? r.id,
+              name: String(r.NAME ?? r.name ?? ''),
+              className: cn,
+              reportKind: reportKindForClass(cn),
+              reportClass,
+              supported: Boolean(reportClass),
+              folder: r.FOLDER ?? r.folder ?? null,
+              showInExplorer: Number(r.SHOWINEXPLORER ?? r.showinexplorer ?? 0),
+            };
+          });
+        };
 
-        return toolSuccess({ configs, rowCount: configs.length });
+        const configs = await find(q || undefined);
+        const suggestedConfigs = q && classFilter && !configs.length ? await find() : undefined;
+        return toolSuccess({ configs, rowCount: configs.length, suggestedConfigs });
       } catch (error) {
         return mapDbError(error);
       }
@@ -154,7 +167,8 @@ ORDER BY showinexplorer DESC, name, id`);
       title: 'Run saved report config',
       description:
         'Run a saved AC_ACCT_CONFIG through the Gedemin worker (LoadConfig + BuildReport). ' +
-        'Pass dateBegin/dateEnd to override the saved period. Supported classes: ' +
+        'Pass dateBegin/dateEnd to override the saved period. Omit limit unless a limited preview was requested. ' +
+        'When truncated is true, rowCount is the number of returned rows, not the full report size. Supported classes: ' +
         'TAccCardConfig (карта счёта), TAccLedgerConfig (журнал-ордер), ' +
         'TAccCirculationListConfig (ОСВ), TAccReviewConfig (анализ счёта). ' +
         'Omit companyKey when unnamed; when named, use find_counterparty — never invent. ' +
@@ -250,7 +264,7 @@ WHERE id = ${args.configId}`);
           dateBegin: raw.dateBegin ?? args.dateBegin,
           dateEnd: raw.dateEnd ?? args.dateEnd,
           columns: raw.columns ?? [],
-          rows: raw.rows ?? [],
+          rows: raw.rows?.map(normalizeReportAmounts) ?? [],
           rowCount: raw.rowCount ?? raw.rows?.length ?? 0,
           truncated: raw.truncated ?? false,
           appliedFilters: appliedFilters({

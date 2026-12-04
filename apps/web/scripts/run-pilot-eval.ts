@@ -1,12 +1,13 @@
-import 'D:/Git/MCP-Nexus-v2/apps/web/load-env.ts';
+import '../load-env';
 import { writeFileSync, readFileSync, existsSync } from 'node:fs';
-import { McpClientAdapter } from 'D:/Git/MCP-Nexus-v2/apps/web/lib/mcp/client.ts';
-import { buildSystemPrompt } from 'D:/Git/MCP-Nexus-v2/apps/web/lib/chat/system-prompt.ts';
-import { GptFunctions, GptFunctionName } from 'D:/Git/MCP-Nexus-v2/apps/web/lib/openai/functions.ts';
-import { isAgentTool } from 'D:/Git/MCP-Nexus-v2/apps/web/lib/agent/tool-names.ts';
-import { projectToolResultForModel } from 'D:/Git/MCP-Nexus-v2/apps/web/lib/agent/agent-tool-projector.ts';
-import { toolResultPayload } from 'D:/Git/MCP-Nexus-v2/apps/web/lib/chat/tool-result-payload.ts';
-import { GPT_MODEL_GENERAL } from 'D:/Git/MCP-Nexus-v2/apps/web/constants/index.ts';
+import { fileURLToPath } from 'node:url';
+import { McpClientAdapter } from '../lib/mcp/client';
+import { buildSystemPrompt } from '../lib/chat/system-prompt';
+import { GptFunctions, GptFunctionName } from '../lib/openai/functions';
+import { isAgentTool } from '../lib/agent/tool-names';
+import { projectToolResultForModel } from '../lib/agent/agent-tool-projector';
+import { toolResultPayload } from '../lib/chat/tool-result-payload';
+import { GPT_MODEL_GENERAL } from '../constants';
 
 const WEB_ORIGIN = 'http://127.0.0.1:4004';
 const MCP_KEY = process.env.MCP_API_KEY?.trim() || '';
@@ -225,7 +226,7 @@ async function main() {
   });
 
   const outPath =
-    process.env.PILOT_OUT || 'D:/Git/MCP-Nexus-v2/apps/web/scripts/pilot-eval-results.json';
+    process.env.PILOT_OUT || fileURLToPath(new URL('./pilot-eval-results.json', import.meta.url));
 
   const existing: Record<string, Record<string, unknown>> = {};
   if (existsSync(outPath)) {

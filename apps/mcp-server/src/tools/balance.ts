@@ -9,18 +9,18 @@ import {
   appliedFilters,
   companyKeyParam,
   companyOutputFields,
-  isoDateParam,
   relatedSiblingAccountSchema,
   withSubAccountsParam,
 } from '../lib/report-params.js';
 import { findRelatedSiblingAccounts } from '../lib/sibling-accounts.js';
+import { nextSaldoDate, saldoDateParam } from '../lib/saldo-date.js';
 import { mapDbError, toolFailure, toolSuccess } from '../lib/tool-result.js';
 import { resolveWorkingCompany } from '../lib/working-company.js';
 
 const inputSchema = z.object({
   companyKey: companyKeyParam,
   accountKey: accountKeyParam,
-  dateEnd: isoDateParam('Saldo as of this date'),
+  dateEnd: saldoDateParam,
   fieldName: z
     .string()
     .optional()
@@ -101,7 +101,7 @@ type SaldoRow = {
 async function saldoForAccount(
   db: { executeSql: { run: (sql: string) => Promise<{ rows: unknown[] }> } },
   args: {
-    dateEnd: string;
+    endExclusive: string;
     accountKey: number;
     fieldName: string;
     companyKey: number;
@@ -121,7 +121,7 @@ SELECT
   CAST(eqdebitsaldo AS NUMERIC(18,4)) AS debit_eq,
   CAST(eqcreditsaldo AS NUMERIC(18,4)) AS credit_eq
 FROM ac_accountexsaldo_bal(
-  DATE '${args.dateEnd}',
+  DATE '${args.endExclusive}',
   ${args.accountKey},
   '${fieldLiteral}',
   ${args.companyKey},
@@ -166,6 +166,7 @@ export async function computeAccountBalance(
   args: BalanceArgs,
   injectedDb?: BalanceDb
 ) {
+  const endExclusive = nextSaldoDate(args.dateEnd);
   const fieldName = (args.fieldName ?? 'ACCOUNTKEY').trim() || 'ACCOUNTKEY';
   const withSubAccounts = args.withSubAccounts ?? true;
   const summaryOnly = args.summaryOnly ?? false;
@@ -235,7 +236,7 @@ ORDER BY a.alias`);
   const rows: SaldoRow[] = [];
   for (const target of targets) {
     const part = await saldoForAccount(db, {
-      dateEnd: args.dateEnd,
+      endExclusive,
       accountKey: target.id,
       fieldName,
       companyKey: args.companyKey,

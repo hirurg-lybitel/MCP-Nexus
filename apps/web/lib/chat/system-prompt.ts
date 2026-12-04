@@ -7,20 +7,32 @@ import {
   type FirebirdSqlDialect,
 } from '@mcp-nexus/db-firebird/sql-dialect';
 
+export const SQL_RESULT_EXPLANATION =
+  'When the latest SQL rows answer the question, the web chat displays them in an interactive table. ' +
+  'Check that grouped counts represent the requested groups. If the denominator is the sum of the displayed rows, their shares should add up to about 100%. ' +
+  'If a result fails that check, correct the query before answering. ' +
+  'For a ranking, write a short paragraph with the overall figure or percentage denominator and the main finding. Leave individual rows and lists to the table.';
+
 /**
  * UI-only host tools (not on the MCP server). Always appended for the web chat.
  */
 export const WEB_HOST_TOOLS_SECTION =
   '## Host tools (MCP-Nexus web UI only)\n' +
   '- **create_query_plan** — call FIRST for non-trivial questions; shown as To-dos (not on the MCP server).\n' +
+  '- The web chat automatically shows the rows of the last **run_sql** / **execute_sql** call. Run exploratory SQL first and make the query that answers the question your last SQL call. Use readable aliases with units where relevant.\n' +
+  '- For a general catalog question, look for the central catalog that covers the requested records. In Gedemin compare platform tables with similarly named USR$ tables, which may cover a single module. Check physical names, localized titles, field types and keys before choosing a join. If a candidate query fails due to a type mismatch, verify the relationship or try another candidate.\n' +
+  '- To count records by group, use the actual group key and name from the grouping dimension. In a join, match the source record\'s group reference to the group primary key. For top-N shares relative to the selected groups, first aggregate and sort the groups, then take N, then calculate the denominator from that limited set.\n' +
+  '- When a percentage has no requested precision, round the final computed percentage to two decimal places inside SQL. Include the overall denominator in the explanation when relevant.\n' +
   '- **present_query_result** — optional UI table helper. Modes:\n' +
-  '  - after **execute_sql** / **run_sql**: pass the **same sql** (+ params, tableName, columnLabels);\n' +
+  '  - for the final SQL result, pass the **same sql** and params, plus title or columnLabels to customize the table;\n' +
   '  - after an accounting tool: pass **rows** (array of objects) + title/columnLabels when you need a curated subset (UI already auto-renders tables from get_trial_balance / get_account_analysis / get_balance / get_journal_order / get_account_card / list_report_configs when they return row arrays).\n' +
   'Skip planning only for trivial probes.\n\n' +
   '## After data tools\n' +
-  '- Always state key totals in the final answer: organization, period/date, currency (бел. руб. / NCU), and figures from totals / saldo* / turnover* (never answer only "отчёт получен").\n' +
+  '- ' + SQL_RESULT_EXPLANATION + '\n' +
+  '- Always state key totals in the final answer. For accounting questions, include the organization, period and currency when relevant, as well as figures from totals / saldo* / turnover*.\n' +
+  '- Prefer the tool’s calculated fields when available. For operating performance use operatingSummary, never the gross turnover of the account. For cash coverage use coverage.status as the yes/no answer and differenceNcu as the size and direction of the gap. For journal rankings use topDebit and topCredit and keep the returned order.\n' +
   '- Do **not** paste hundreds of rows as markdown/pipe tables in chat text.\n' +
-  '- Prefer "см. таблицу выше" / "see the table above" for row detail **only when** a UI table was shown in this turn (accounting auto-table or present_query_result). If no UI table appeared (e.g. get_balance with summaryOnly), put the needed numbers in the text.';
+  '- Refer to the result above for row detail when the UI has a table from SQL or an accounting tool. For a tool result without a table (e.g. get_balance with summaryOnly), put the needed numbers in the text.';
 
 /**
  * Legacy Firebird-explorer prompt — used only when MCP server instructions are missing.
@@ -95,7 +107,7 @@ export function buildSystemPrompt(
 
   const core = server
     ? `You help the user with Gedemin accounting data via MCP (read-only).\n\n` +
-      `## Server instructions\n${server}\n\n${WEB_HOST_TOOLS_SECTION}`
+      `Use the web host instructions for presentation and the MCP server instructions for the database.\n\n${WEB_HOST_TOOLS_SECTION}\n\n## Server instructions\n${server}`
     : buildLegacyFirebirdPrompt(dialect) +
       '\n\n' +
       WEB_HOST_TOOLS_SECTION;

@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
 import { mapDbError, toolSuccess } from '../lib/tool-result.js';
+import { listWorkingCompanies } from '../lib/working-company.js';
 
 const inputSchema = z.object({
   query: z
@@ -21,6 +22,8 @@ const outputSchema = z.object({
     )
     .optional(),
   rowCount: z.number().optional(),
+  workingCompanies: z.array(z.object({ companyKey: z.number(), name: z.string() })).optional(),
+  matchingWorkingCompanies: z.array(z.object({ companyKey: z.number(), name: z.string() })).optional(),
   dataCutoff: z.string().nullable().optional(),
   error: z.string().optional(),
   code: z.string().optional(),
@@ -36,16 +39,17 @@ export function registerFindCounterpartyTool(server: McpServer): void {
     {
       title: 'Find counterparty',
       description:
-        'Search GD_CONTACT by name fragment (companies and people). ' +
-        'When the user named an organization, call this first and pass the returned id as companyKey. ' +
-        'Never invent companyKey (do not use 1 or 0). ' +
-        'If the organization was not named, omit companyKey on accounting tools instead of guessing.',
+        'Search GD_CONTACT by name fragment (companies and people). For accounting reports, ' +
+        'use matchingWorkingCompanies for a name match. Other contacts are not necessarily reporting organizations. ' +
+        'For a report on the connected database, a short label may not match any contact. ' +
+        'When workingCompanies has one entry and no different legal entity is specified, run the report without companyKey and name the working organization shown in the report.',
       inputSchema,
       outputSchema,
     },
     async (args) => {
       const limit = args.limit ?? 20;
-      const like = `%${esc(args.query.trim())}%`;
+      const query = args.query.trim();
+      const like = `%${esc(query)}%`;
       try {
         const { requireDbServices } = await import('@mcp-nexus/db-firebird');
         const db = requireDbServices();
@@ -67,7 +71,13 @@ ORDER BY c.name`;
             contactType: r.CONTACTTYPE ?? r.contacttype ?? null,
           };
         });
-        return toolSuccess({ counterparties, rowCount: counterparties.length });
+        const workingCompanies = await listWorkingCompanies(db).catch(() => undefined);
+        const matchingWorkingCompanies = workingCompanies?.filter(({ name }) =>
+          name.toLowerCase().includes(query.toLowerCase())
+        );
+        return toolSuccess({
+          counterparties, rowCount: counterparties.length, workingCompanies, matchingWorkingCompanies,
+        });
       } catch (error) {
         return mapDbError(error);
       }

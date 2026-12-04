@@ -39,6 +39,7 @@ export default function SettingsPage() {
   const locale = useLocaleStore((s) => s.locale);
   const { t } = useTranslations();
 
+  const [managedAccess, setManagedAccess] = useState<boolean | null>(null);
   const [mcpKeyInput, setMcpKeyInput] = useState(mcpKey);
   const [mcpError, setMcpError] = useState<string | null>(null);
   const [mcpSaving, setMcpSaving] = useState(false);
@@ -47,6 +48,22 @@ export default function SettingsPage() {
   >('default');
   const [notificationTesting, setNotificationTesting] = useState(false);
   const numberLocale = localeToBcp47(locale);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch('/api/settings/mcp-auth-status', { signal: controller.signal, cache: 'no-store' })
+      .then(async (response) => {
+        if (response.status === 401 && response.headers.get('x-mcp-login-required') === '1') {
+          window.location.reload();
+          return;
+        }
+        if (!response.ok) return;
+        const status: { managed?: boolean } = await response.json();
+        if (!controller.signal.aborted) setManagedAccess(Boolean(status.managed));
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !('Notification' in window)) {
@@ -124,11 +141,11 @@ export default function SettingsPage() {
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
         <h1 className="text-4xl font-bold text-white mb-2">{t('settings.title')}</h1>
         <p className="text-gray-400 mb-8">
-          {t('settings.subtitle')}
+          {t(managedAccess === false ? 'settings.subtitle' : 'settings.personalSubtitle')}
         </p>
 
         <div className="space-y-6">
-          <Card title={t('settings.openAiTitle')}>
+          {managedAccess === false && <Card title={t('settings.openAiTitle')}>
             <div className="space-y-4">
               <p className="text-sm text-gray-400">
                 {t('settings.openAiDescription')}
@@ -153,9 +170,9 @@ export default function SettingsPage() {
                 )}
               </div>
             </div>
-          </Card>
+          </Card>}
 
-          <Card title={t('settings.mcpTitle')}>
+          {managedAccess === false && <Card title={t('settings.mcpTitle')}>
             <div className="space-y-4">
               <p className="text-sm text-gray-400">
                 {t('settings.mcpDescription')}
@@ -202,7 +219,7 @@ export default function SettingsPage() {
                 )}
               </div>
             </div>
-          </Card>
+          </Card>}
 
           <Card title={t('settings.domainTitle')}>
             <div className="space-y-4">
@@ -300,6 +317,17 @@ export default function SettingsPage() {
               </div>
             </div>
           </Card>
+
+          {managedAccess && (
+            <Card title={t('settings.sessionTitle')}>
+              <p className="mb-4 text-sm text-gray-400">{t('settings.sessionDescription')}</p>
+              <form action="/logout" method="post">
+                <Button type="submit" variant="secondary" size="sm">
+                  {t('settings.signOut')}
+                </Button>
+              </form>
+            </Card>
+          )}
 
           <Card title={t('settings.developerTitle')}>
             <div className="space-y-4">

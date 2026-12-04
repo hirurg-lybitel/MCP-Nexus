@@ -1,7 +1,8 @@
-import { GPT_PROXY_URL } from '@/constants';
+import { GPT_MODEL_GENERAL, GPT_PROXY_URL } from '@/constants';
 import {
   checkRateLimit,
   getClientRateLimitKey,
+  isManagedLanWebRequest,
 } from '@/lib/mcp/auth';
 import { NextResponse } from 'next/server';
 
@@ -35,6 +36,31 @@ export async function POST(request: Request) {
   }
 
   const payload = body as Record<string, unknown>;
+  if (isManagedLanWebRequest(request)) {
+    const project = process.env.OPENAI_PROJECT_KEY?.trim();
+    const upstream = await fetch('https://api.openai.com/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${openaiApiKey}`,
+        ...(project?.startsWith('proj_') ? { 'OpenAI-Project': project } : {}),
+      },
+      body: JSON.stringify({
+        ...GPT_MODEL_GENERAL,
+        messages: payload.messages,
+        tools: payload.tools,
+      }),
+      signal: request.signal,
+    });
+    if (upstream.status === 401 || upstream.status === 403) {
+      return NextResponse.json({ error: 'Server OpenAI credentials were rejected' }, { status: 502 });
+    }
+    return new Response(upstream.body, {
+      status: upstream.status,
+      headers: { 'Content-Type': upstream.headers.get('content-type') ?? 'application/json' },
+    });
+  }
+
   const securityKey =
     typeof payload.security_key === 'string' ? payload.security_key.trim() : '';
 

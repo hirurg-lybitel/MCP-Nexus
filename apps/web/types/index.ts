@@ -42,11 +42,13 @@ export interface QueryPlanData {
 
 export interface TableDisplayData {
   title?: string;
+  /** Keep grid actions available for short SQL result sets. */
+  forceTable?: boolean;
   columns: TableColumn[];
   rows: Record<string, unknown>[];
   /** Columns hidden by default; user can toggle in UI. */
   hiddenColumns?: TableColumn[];
-  /** SQL echoed from present_query_result for UI display. */
+  /** SQL that produced the displayed rows. */
   sql?: string;
   params?: Record<string, unknown>;
   tableName?: string;

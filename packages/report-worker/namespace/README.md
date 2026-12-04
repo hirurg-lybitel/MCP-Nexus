@@ -29,6 +29,8 @@ node packages/report-worker/scripts/uninstall-namespace.mjs
 
 Скрипты пишут/удаляют `GD_FUNCTION`, `RP_ADDITIONALFUNCTION`, макрос `RUNONLOGIN` в `EVT_MACROSLIST`. После install нужен перелогин воркера (или рестарт), чтобы `mcp_RegisterHandlers` подхватил скрипты.
 
+Чтобы добавить исправление сохранённых ОСВ к уже установленному namespace, выполните из корня репозитория `node --env-file=.env packages/report-worker/scripts/append-report-config-handler.mjs`. Скрипт добавляет маршрут `/mcp/run_report_config_v2`. После перезапуска воркера включите `GEDEMIN_RUN_REPORT_CONFIG_V2=1` в окружении MCP и перезапустите MCP. Для возврата к прежнему маршруту сбросьте эту переменную и перезапустите MCP.
+
 ### Запуск
 
 ```bash

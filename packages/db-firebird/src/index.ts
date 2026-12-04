@@ -8,6 +8,7 @@ import { DescribeTableUseCase } from './application/describe-table.use-case';
 import { ResolveFieldLabelsUseCase } from './application/resolve-field-labels.use-case';
 import { GetTableDisplayNameUseCase } from './application/get-table-display-name.use-case';
 import { SearchTablesUseCase } from './application/search-tables.use-case';
+import { SearchFieldsUseCase } from './application/search-fields.use-case';
 import { ValidateSqlTablesUseCase } from './application/validate-sql-tables.use-case';
 import { GetTableFieldConstraintsUseCase } from './application/get-table-field-constraints.use-case';
 import { ValidateSqlSensitiveUseCase } from './application/validate-sql-sensitive.use-case';
@@ -98,6 +99,7 @@ export interface DbServices {
   resolveFieldLabels: ResolveFieldLabelsUseCase;
   getTableDisplayName: GetTableDisplayNameUseCase;
   searchTables: SearchTablesUseCase;
+  searchFields: SearchFieldsUseCase;
   validateSqlTables: ValidateSqlTablesUseCase;
   validateSqlSensitive: ValidateSqlSensitiveUseCase;
   getTableFieldConstraints: GetTableFieldConstraintsUseCase;
@@ -138,6 +140,7 @@ export function createDbServices(config: IFirebirdConfig): DbServices {
     resolveFieldLabels: new ResolveFieldLabelsUseCase(schemaReader),
     getTableDisplayName: new GetTableDisplayNameUseCase(schemaReader),
     searchTables: new SearchTablesUseCase(schemaReader),
+    searchFields: new SearchFieldsUseCase(schemaReader),
     validateSqlTables,
     validateSqlSensitive,
     getTableFieldConstraints: new GetTableFieldConstraintsUseCase(schemaReader),

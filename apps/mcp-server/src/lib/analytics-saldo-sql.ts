@@ -1,3 +1,5 @@
+import { nextSaldoDate } from './saldo-date.js';
+
 /**
  * Per-analytics simple saldo SQL mirroring AC_ACCOUNTEXSALDO_BAL
  * (ac_entry_balance + entries after/before CLOSEDATE), returning one row
@@ -32,9 +34,8 @@ export function buildAnalyticsSaldoSql(params: AnalyticsSaldoSqlParams): string 
   const field = params.fieldName;
   const accounts = params.accountKeys.join(', ');
   const companies = companyInList(params.companyKey, params.holdingCompanyKeys);
-  const dateEnd = escDate(params.dateEnd);
+  const endExclusive = nextSaldoDate(params.dateEnd);
   const closeDate = escDate(params.closeDate);
-  const dateEndGeClose = params.dateEnd >= params.closeDate;
 
   const balancePart = `
 SELECT
@@ -47,7 +48,9 @@ FROM ac_entry_balance bal
 WHERE bal.accountkey IN (${accounts})
   AND bal.companykey IN (${companies})`;
 
-  const entryPart = dateEndGeClose
+  const entryPart = endExclusive === params.closeDate
+    ? ''
+    : endExclusive > params.closeDate
     ? `
 SELECT
   e.${field} AS analytics_id,
@@ -58,7 +61,7 @@ SELECT
 FROM ac_entry e
 WHERE e.accountkey IN (${accounts})
   AND e.entrydate >= DATE '${closeDate}'
-  AND e.entrydate < DATE '${dateEnd}'
+  AND e.entrydate < DATE '${endExclusive}'
   AND e.companykey IN (${companies})`
     : `
 SELECT
@@ -69,7 +72,7 @@ SELECT
   -e.creditncu AS creditncu
 FROM ac_entry e
 WHERE e.accountkey IN (${accounts})
-  AND e.entrydate >= DATE '${dateEnd}'
+  AND e.entrydate >= DATE '${endExclusive}'
   AND e.entrydate < DATE '${closeDate}'
   AND e.companykey IN (${companies})`;
 
@@ -80,9 +83,7 @@ SELECT
   main.company_key,
   CAST(SUM(main.debitncu - main.creditncu) AS NUMERIC(18,4)) AS simple_ncu
 FROM (
-${balancePart}
-UNION ALL
-${entryPart}
+${balancePart}${entryPart ? `\nUNION ALL\n${entryPart}` : ''}
 ) main
 GROUP BY main.analytics_id, main.account_key, main.company_key`;
 }
@@ -93,11 +94,17 @@ export function buildLastEntryDateSql(params: {
   companyKey: number;
   holdingCompanyKeys: number[];
   dateEnd: string;
+  analyticsIds?: Array<number | null>;
 }): string {
   const field = params.fieldName;
   const accounts = params.accountKeys.join(', ');
   const companies = companyInList(params.companyKey, params.holdingCompanyKeys);
-  const dateEnd = escDate(params.dateEnd);
+  const endExclusive = nextSaldoDate(params.dateEnd);
+  const ids = params.analyticsIds?.filter((id) => id !== null) ?? [];
+  const selected = [];
+  if (ids.length > 0) selected.push(`e.${field} IN (${ids.join(', ')})`);
+  if (params.analyticsIds?.includes(null)) selected.push(`e.${field} IS NULL`);
+  const analyticsFilter = selected.length ? `\n  AND (${selected.join(' OR ')})` : '';
   return `
 SELECT
   e.${field} AS analytics_id,
@@ -105,7 +112,7 @@ SELECT
 FROM ac_entry e
 WHERE e.accountkey IN (${accounts})
   AND e.companykey IN (${companies})
-  AND e.entrydate < DATE '${dateEnd}'
+  AND e.entrydate < DATE '${endExclusive}'${analyticsFilter}
 GROUP BY e.${field}`;
 }
 

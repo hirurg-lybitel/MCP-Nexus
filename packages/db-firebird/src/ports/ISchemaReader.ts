@@ -29,10 +29,22 @@ export interface ColumnInfo {
   sensitivitySignals?: SensitivitySignal[];
 }
 
+export interface FieldMatch {
+  tableName: string;
+  fieldName: string;
+  displayName?: string;
+}
+
+export interface TablePage {
+  offset: number;
+  limit: number;
+}
+
 export interface ISchemaReader {
-  listTables(): Promise<TableInfo[]>;
+  listTables(page?: TablePage): Promise<TableInfo[]>;
   describeTable(tableName: string): Promise<ColumnInfo[]>;
   searchTables(query: string, limit?: number): Promise<TableInfo[]>;
+  searchFields(query: string, tableName?: string, limit?: number): Promise<FieldMatch[]>;
   getTableDisplayName(tableName: string): Promise<string | null>;
   resolveFieldDisplayNames(
     tableName: string,

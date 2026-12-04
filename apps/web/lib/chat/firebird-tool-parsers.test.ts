@@ -155,9 +155,11 @@ describe('formatColumnList', () => {
 });
 
 describe('isToolPanelVisible', () => {
-  it('shows Firebird tools without developer mode', () => {
-    assert.equal(isToolPanelVisible('execute_sql', false), true);
-    assert.equal(isToolPanelVisible('search_tables', false), true);
+  it('shows Firebird calls only in developer mode', () => {
+    for (const name of ['search_tables', 'describe_table', 'list_tables', 'run_sql', 'execute_sql']) {
+      assert.equal(isToolPanelVisible(name, false), false, name);
+      assert.equal(isToolPanelVisible(name, true), true, name);
+    }
   });
 
   it('hides non-Firebird tools without developer mode', () => {

@@ -33,14 +33,12 @@ function slimDescribeTableColumns(
       const slim: Record<string, unknown> = {
         fieldName: col.fieldName,
       };
-      if (col.displayName != null && String(col.displayName).trim()) {
-        slim.displayName = col.displayName;
+      for (const key of ['displayName', 'fieldType', 'constraintType', 'refTable', 'refListField'] as const) {
+        const value = col[key];
+        if (typeof value === 'string' && value.trim()) slim[key] = value;
       }
       if (col.sensitive === true) {
         slim.sensitive = true;
-      }
-      if (col.refTable != null && String(col.refTable).trim()) {
-        slim.refTable = col.refTable;
       }
       return slim;
     });
@@ -62,6 +60,44 @@ export class AgentToolProjector implements IAgentToolProjector {
     }
 
     switch (toolName) {
+    case 'get_account_analysis': {
+      if (!payload.operatingSummary) return fullPayload;
+      const { rows, turnoverDebitNcu, turnoverCreditNcu, ...summary } = payload;
+      return JSON.stringify({
+        ...summary,
+        correspondenceRowsShownInTable: Array.isArray(rows) ? rows.length : 0,
+      });
+    }
+    case 'get_trial_balance': {
+      const accounts = Array.isArray(payload.accounts) ? payload.accounts : [];
+      if (accounts.length <= 20) return fullPayload;
+      return JSON.stringify({
+        ...payload,
+        accounts: undefined,
+        accountSample: accounts.slice(0, 8),
+        accountRowsShownInTable: accounts.length,
+      });
+    }
+    case 'run_report_config': {
+      if (!Array.isArray(payload.rows) || payload.rows.length <= 20) return fullPayload;
+      const { rows, ...report } = payload;
+      return JSON.stringify({
+        ...report,
+        sampleRows: rows.slice(0, 8),
+        reportRowsShownInTable: rows.length,
+      });
+    }
+    case 'get_journal_order': {
+      if (!Array.isArray(payload.rows)) return fullPayload;
+      return JSON.stringify({
+        ...payload,
+        rows: payload.rows.map(row => {
+          if (!row || !Array.isArray(row.topDebit) || !Array.isArray(row.topCredit)) return row;
+          const { correspondence, ...totals } = row;
+          return { ...totals, correspondenceCount: Array.isArray(correspondence) ? correspondence.length : 0 };
+        }),
+      });
+    }
     case 'execute_sql': {
       const rows = Array.isArray(payload.rows)
         ? (payload.rows as Record<string, unknown>[])

@@ -11,23 +11,23 @@ import {
   buildHoldingKeysSql,
   buildLastEntryDateSql,
 } from '../lib/analytics-saldo-sql.js';
-import { addMoney, formatMoney, subMoney } from '../lib/money.js';
+import { addMoney, compareMoney, formatMoney, subMoney } from '../lib/money.js';
 import {
   accountKeyParam,
   allHoldingCompaniesParam,
   appliedFilters,
   companyKeyParam,
   companyOutputFields,
-  isoDateParam,
   withSubAccountsParam,
 } from '../lib/report-params.js';
+import { saldoDateParam } from '../lib/saldo-date.js';
 import { mapDbError, toolFailure, toolSuccess } from '../lib/tool-result.js';
 import { resolveWorkingCompany } from '../lib/working-company.js';
 
 const inputSchema = z.object({
   companyKey: companyKeyParam,
   accountKey: accountKeyParam,
-  dateEnd: isoDateParam('Saldo as of this date'),
+  dateEnd: saldoDateParam,
   fieldName: z
     .string()
     .optional()
@@ -41,7 +41,7 @@ const inputSchema = z.object({
     .enum(['debit', 'credit', 'both'])
     .optional()
     .describe(
-      'Which expanded side to rank: debit (нам должны / наши авансы), credit (мы должны / полученные авансы), both (default, by abs).'
+      'Which expanded side to rank: debit (нам должны / наши авансы), credit (мы должны / полученные авансы), both (default, returns separate topDebit and topCredit).'
     ),
   limit: z
     .number()
@@ -78,6 +78,8 @@ const outputSchema = z.object({
   side: z.string().optional(),
   limit: z.number().optional(),
   rows: z.array(rowSchema).optional(),
+  topDebit: z.array(rowSchema).optional(),
+  topCredit: z.array(rowSchema).optional(),
   rowCount: z.number().optional(),
   analyticsCount: z.number().optional(),
   totals: z
@@ -238,7 +240,7 @@ WHERE a.lb >= root.lb AND a.rb <= root.rb`);
           dateEnd: args.dateEnd,
           closeDate,
         });
-        const result = await db.executeSql.run(sql);
+        const result = await db.executeSql.run(sql, undefined, { applyRowLimit: false });
 
         type Agg = {
           analyticsId: number | string | null;
@@ -272,30 +274,11 @@ WHERE a.lb >= root.lb AND a.rb <= root.rb`);
           byAnalytics.set(mapKey, prev);
         }
 
-        const lastDates = await db.executeSql.run(
-          buildLastEntryDateSql({
-            fieldName: meta.fieldName,
-            accountKeys,
-            companyKey: company.companyKey,
-            holdingCompanyKeys,
-            dateEnd: args.dateEnd,
-          })
-        );
-        const lastById = new Map<string, string | null>();
-        for (const row of lastDates.rows) {
-          const r = row as Record<string, unknown>;
-          const id = analyticsKey(pick(r, 'analytics_id', 'ANALYTICS_ID'));
-          lastById.set(
-            id == null ? '' : String(id),
-            isoDate(pick(r, 'last_entry_date', 'LAST_ENTRY_DATE'))
-          );
-        }
-
         const all: Agg[] = [];
         let totalsDebit = '0';
         let totalsCredit = '0';
 
-        for (const [mapKey, prev] of byAnalytics) {
+        for (const prev of byAnalytics.values()) {
           if (prev.debitNcu === '0' && prev.creditNcu === '0') continue;
           totalsDebit = addMoney(totalsDebit, prev.debitNcu);
           totalsCredit = addMoney(totalsCredit, prev.creditNcu);
@@ -306,7 +289,7 @@ WHERE a.lb >= root.lb AND a.rb <= root.rb`);
             debitNcu: prev.debitNcu,
             creditNcu: prev.creditNcu,
             simpleNcu: subMoney(prev.debitNcu, prev.creditNcu),
-            lastEntryDate: lastById.get(mapKey) ?? null,
+            lastEntryDate: null,
           });
         }
 
@@ -332,6 +315,38 @@ WHERE a.lb >= root.lb AND a.rb <= root.rb`);
         });
 
         const rows = filtered.slice(0, limit);
+        const rankBySide = (key: 'debitNcu' | 'creditNcu') => all
+          .filter(row => row[key] !== '0')
+          .sort((a, b) => compareMoney(b[key], a[key]))
+          .slice(0, limit);
+        const topDebit = side === 'both' ? rankBySide('debitNcu') : undefined;
+        const topCredit = side === 'both' ? rankBySide('creditNcu') : undefined;
+        const ranked = Array.from(new Set([...rows, ...(topDebit ?? []), ...(topCredit ?? [])]));
+        if (ranked.length > 0) {
+          const ids = ranked.map((row) => row.analyticsId);
+          const filterIds = meta.refTable && ids.every(
+            (id): id is number | null => id === null || (typeof id === 'number' && Number.isSafeInteger(id))
+          ) ? ids : undefined;
+          const dates = await db.executeSql.run(
+            buildLastEntryDateSql({
+              fieldName: meta.fieldName,
+              accountKeys,
+              companyKey: company.companyKey,
+              holdingCompanyKeys,
+              dateEnd: args.dateEnd,
+              analyticsIds: filterIds,
+            })
+          );
+          const lastById = new Map<number | string | null, string | null>();
+          for (const row of dates.rows) {
+            const r = row as Record<string, unknown>;
+            lastById.set(
+              analyticsKey(pick(r, 'analytics_id', 'ANALYTICS_ID')),
+              isoDate(pick(r, 'last_entry_date', 'LAST_ENTRY_DATE'))
+            );
+          }
+          for (const row of ranked) row.lastEntryDate = lastById.get(row.analyticsId) ?? null;
+        }
 
         if (
           meta.refTable &&
@@ -339,7 +354,7 @@ WHERE a.lb >= root.lb AND a.rb <= root.rb`);
           isSafeIdent(meta.refTable) &&
           isSafeIdent(meta.nameColumn)
         ) {
-          const ids = rows
+          const ids = ranked
             .map((row) => row.analyticsId)
             .filter((id): id is number => typeof id === 'number' && id > 0);
           if (ids.length > 0) {
@@ -354,7 +369,7 @@ WHERE t.id IN (${ids.join(',')})`);
               if (!Number.isFinite(id)) continue;
               byId.set(id, String(pick(r, 'name', 'NAME') ?? '').trim());
             }
-            for (const row of rows) {
+            for (const row of ranked) {
               if (typeof row.analyticsId !== 'number') continue;
               const name = byId.get(row.analyticsId);
               if (name) row.analyticsName = name;
@@ -393,6 +408,8 @@ WHERE t.id IN (${ids.join(',')})`);
           side,
           limit,
           rows,
+          topDebit,
+          topCredit,
           rowCount: rows.length,
           analyticsCount: all.length,
           totals: {

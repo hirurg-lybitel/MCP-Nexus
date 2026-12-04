@@ -78,13 +78,26 @@ Function mcp_MapReportClass(ByVal className)
   End If
 End Function
 
+Function mcp_ActiveChart(Creator, ByVal companyKey)
+  Dim q
+  mcp_ActiveChart = 0
+  Set q = Creator.GetObject(nil, "TIBSQL", "")
+  Set q.Transaction = gdcBaseManager.ReadTransaction
+  q.SQL.Text = "SELECT FIRST 1 accountkey FROM ac_companyaccount WHERE companykey = :ck AND isactive = 1 ORDER BY accountkey"
+  q.ParamByName("ck").AsInteger = companyKey
+  q.ExecQuery
+  If Not q.Eof Then mcp_ActiveChart = q.Fields(0).AsInteger
+  q.Close
+  Set q = Nothing
+End Function
+
 Function mcp_run_report_config(Component, Params, ByRef ResponseNo, ByRef ContentText, FormParams)
   Dim token, expected, configId, companyKey, dateBegin, dateEnd, rowLimit
   Dim className, configName, reportClass
   Dim Creator, CL, json, stepName, errMsg
   Dim d1, d2, hasBegin, hasEnd
   Dim fi, fieldCount, fieldName, fieldVal, rowJson, colJson, colFirst
-  Dim emptySql, rowCount, truncated
+  Dim emptySql, rowCount, truncated, chartKey
   Dim rowParts(), rowPartCount, rowPartCap
 
   ResponseNo = 200
@@ -183,6 +196,21 @@ Function mcp_run_report_config(Component, Params, ByRef ResponseNo, ByRef Conten
   Err.Clear
   stepName = "build"
   Call CL.BuildReport
+  If Err.Number <> 0 And reportClass = "TgdvAcctCirculationList" Then
+    ' Legacy all-account configs can leave the account list empty. The native
+    ' calculation indexes its first account for the range, even with no filter.
+    If InStr(1, Err.Description, "Index is out of bounds", 1) > 0 Then
+      Err.Clear
+      chartKey = mcp_ActiveChart(Creator, CL.CompanyKey)
+      If Err.Number = 0 And chartKey > 0 Then
+        CL.WithSubAccounts = False
+        Call CL.AddAccount(chartKey)
+        If Err.Number = 0 Then Call CL.BuildReport
+      ElseIf Err.Number = 0 Then
+        Err.Raise 1002, , "No active chart for the saved trial balance"
+      End If
+    End If
+  End If
   If Err.Number <> 0 Then
     errMsg = Err.Description
     ResponseNo = 500

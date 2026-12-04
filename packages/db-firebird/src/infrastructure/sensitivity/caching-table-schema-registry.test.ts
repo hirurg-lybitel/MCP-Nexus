@@ -14,6 +14,7 @@ function mockSchemaReader(columnsByTable: Record<string, ColumnInfo[]>): ISchema
       return columnsByTable[tableName] ?? [];
     },
     searchTables: async () => [],
+    searchFields: async () => [],
     getTableDisplayName: async () => null,
     resolveFieldDisplayNames: async () => ({}),
     findUnknownTableNames: async () => [],

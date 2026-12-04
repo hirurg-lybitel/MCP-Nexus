@@ -1,6 +1,23 @@
 import type { ChatCompletionFunctionTool } from 'openai/resources';
 import { AgentToolName } from './tool-names';
 
+const STANDARD_TRIAL_BALANCE = /(?:^|[^\p{L}])(?:обычн|привычн|стандартн)\p{L}*\s+(?:осв|оборотно[- ]сальдов)|\b(?:standard|regular|usual|default)\s+trial balance\b/iu;
+const SAVED_REPORT_REFERENCE = /сохран[её]н|конфигурац|настройк|именованн|шаблон|[«"]|\bid\s*[:=]?\s*\d|\b(?:saved|named|configuration|template)\b/i;
+
+/** Leave named reports available unless the user explicitly asks for a standard trial balance. */
+export function selectMcpToolsForQuestion(
+  question: string,
+  tools: ChatCompletionFunctionTool[]
+): ChatCompletionFunctionTool[] {
+  if (!STANDARD_TRIAL_BALANCE.test(question) || SAVED_REPORT_REFERENCE.test(question) ||
+      !tools.some(({ function: tool }) => tool.name === 'get_trial_balance')) {
+    return tools;
+  }
+  return tools.filter(({ function: tool }) =>
+    tool.name !== 'list_report_configs' && tool.name !== 'run_report_config'
+  );
+}
+
 /** Local agent tools (UI + orchestration). Not registered on the Firebird MCP server. */
 export const AgentFunctions: Array<ChatCompletionFunctionTool> = [
   {
@@ -71,10 +88,10 @@ export const AgentFunctions: Array<ChatCompletionFunctionTool> = [
     function: {
       name: AgentToolName.PresentQueryResult,
       description:
-        '**Present rows in chat UI (host).** Two modes: (1) after **execute_sql** / **run_sql** pass the **same sql** (and params) — server re-runs for the UI; ' +
-        '(2) pass **rows** (object array) + title when showing a curated table from an accounting tool. ' +
+        '**Customize the result table in the web chat.** For SQL rows the web chat already has, pass the same SQL and parameters as the last query, along with a title or column labels. ' +
+        'For a curated table from an accounting tool, pass rows and a title. ' +
         'Accounting tools often auto-render their own UI table — use this for a filtered subset only. ' +
-        'Pass tableName for AT_RELATION_FIELDS labels; use columnLabels for aliases. ' +
+        'Use columnLabels for aliases. Pass tableName for AT_RELATION_FIELDS labels in rows mode. ' +
         'The UI adds a № column — do not include ROW_NUMBER in SQL.',
       parameters: {
         type: 'object',

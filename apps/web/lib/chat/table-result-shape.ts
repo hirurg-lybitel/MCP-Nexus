@@ -5,7 +5,7 @@ export type ResultViewMode = 'table' | 'scalar';
 const SCALAR_MAX_COLUMNS = 4;
 
 export function detectResultViewMode(data: TableDisplayData): ResultViewMode {
-  if (data.meta?.truncated) {
+  if (data.forceTable || data.meta?.truncated) {
     return 'table';
   }
 

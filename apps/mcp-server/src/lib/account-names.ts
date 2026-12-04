@@ -5,7 +5,7 @@
 
 type SqlDb = {
   executeSql: {
-    run: (sql: string) => Promise<{ rows: unknown[] }>;
+    run: (sql: string, params?: undefined, options?: { applyRowLimit: boolean }) => Promise<{ rows: unknown[] }>;
   };
 };
 
@@ -13,6 +13,9 @@ export type AccountMeta = {
   alias: string;
   name: string;
   offbalance: number;
+  parent?: number;
+  left?: number;
+  right?: number;
 };
 
 export type AccountNameIndex = {
@@ -51,12 +54,12 @@ export async function loadAccountNameIndex(
   chartRootId: number
 ): Promise<AccountNameIndex> {
   const result = await db.executeSql.run(`
-SELECT a.id, a.alias, a.name, a.offbalance
+SELECT a.id, a.alias, a.name, a.offbalance, a.parent, a.lb, a.rb
 FROM ac_account a
 JOIN ac_account chart ON chart.id = ${chartRootId}
 WHERE a.lb >= chart.lb
   AND a.rb <= chart.rb
-  AND a.accounttype IN ('A', 'S')`);
+  AND a.accounttype IN ('A', 'S')`, undefined, { applyRowLimit: false });
 
   const byAlias = new Map<string, string>();
   const byId = new Map<number, AccountMeta>();
@@ -73,7 +76,12 @@ WHERE a.lb >= chart.lb
         ? Number(offRaw)
         : Number(offRaw);
     const offbalance = Number.isFinite(offNum) && offNum !== 0 ? 1 : 0;
-    if (id != null) byId.set(id, { alias, name, offbalance });
+    if (id != null) byId.set(id, {
+      alias, name, offbalance,
+      parent: asNumber(record, 'PARENT'),
+      left: asNumber(record, 'LB'),
+      right: asNumber(record, 'RB'),
+    });
     const key = normalizeAccountAlias(alias);
     if (key) {
       byAlias.set(key, name);

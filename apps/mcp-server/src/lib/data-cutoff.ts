@@ -47,6 +47,7 @@ export async function queryDataCutoff(db: SqlRunner): Promise<string | null> {
  * ignoring future-dated typos (e.g. year 9026 — BUG-06). Cached per process.
  */
 export async function getDataCutoff(): Promise<string | null> {
+  if (process.env.MCP_DATA_CUTOFF?.trim() === '0') return null;
   if (cachedCutoff !== undefined) return cachedCutoff;
   try {
     const { requireDbServices } = await import('@mcp-nexus/db-firebird');

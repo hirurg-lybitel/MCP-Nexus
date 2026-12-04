@@ -6,12 +6,15 @@ import {
 } from '@mcp-nexus/report-worker';
 import * as z from 'zod/v4';
 import { resolveAccountKey } from '../lib/account-key.js';
+import { accountReviewAccountsSql, buildAccountReviewSql } from '../lib/account-review-sql.js';
 import {
   loadAccountNameIndex,
   lookupAccountName,
 } from '../lib/account-names.js';
 import { resolveActiveChart } from '../lib/active-chart.js';
+import { readBalanceSnapshotDate } from '../lib/balance-snapshot-date.js';
 import { formatMoney } from '../lib/money.js';
+import { summarizeOperatingMovements } from '../lib/operating-summary.js';
 import {
   accountKeyParam,
   allHoldingCompaniesParam,
@@ -36,6 +39,7 @@ const inputSchema = z.object({
   includeInternal: includeInternalParam,
   allHoldingCompanies: allHoldingCompaniesParam,
   withSubAccounts: withSubAccountsParam,
+  includeRelatedAccounts: z.boolean().optional().describe('Include same-prefix sibling branches outside the account hierarchy. Use for a complete operating financial summary.'),
 });
 
 const outputSchema = z.object({
@@ -61,6 +65,8 @@ const outputSchema = z.object({
   accountAlias: z.string().optional(),
   accountName: z.string().optional(),
   relatedSiblingAccounts: z.array(relatedSiblingAccountSchema).optional(),
+  includedRelatedAccounts: z.boolean().optional(),
+  operatingSummary: z.record(z.string(), z.unknown()).optional(),
   rows: z.array(z.record(z.string(), z.unknown())).optional(),
   rowCount: z.number().optional(),
   dataCutoff: z.string().nullable().optional(),
@@ -85,6 +91,8 @@ interface WorkerReviewResponse {
   rows?: WorkerReviewRow[];
 }
 
+const LONG_REVIEW_DAYS = 180;
+
 export function registerAccountReviewTool(server: McpServer): void {
   server.registerTool(
     'get_account_analysis',
@@ -92,11 +100,11 @@ export function registerAccountReviewTool(server: McpServer): void {
       title: 'Account analysis (анализ счёта)',
       description:
         'Account analysis (анализ счёта): period turnovers by correspondent account plus collapsed opening/closing saldo. ' +
-        'Source: Gedemin worker TgdvAcctAccReview. Resolve accountKey via find_account. ' +
+        'Uses Gedemin account review rules. Long periods are aggregated in Firebird. Resolve accountKey via find_account. ' +
         'Use for correspondent turnovers over a period — NOT for debt/overpayment/DZ/KZ on a date (use get_balance; read totals.debitNcu and totals.creditNcu). ' +
         'saldo*DebitNcu / saldo*CreditNcu are collapsed sides without analytics (+ was debit, − was credit); turnover*Ncu sums row NCU. ' +
-        'Always read accountName / corrAccountName — never map 90.* aliases to revenue/cost/profit by code digits alone. ' +
-        'When relatedSiblingAccounts is non-empty, those A/S nodes share the prefix but sit outside LB/RB — include them with separate calls. ' +
+        'Use the returned operatingSummary.totalsByRoleNcu and transferToProfitAndLossNcu for revenue including VAT, VAT, sales cost, administrative and selling expenses, and operating result transferred to profit and loss. They use actual account names and exclude closing movements. The total turnover of the account is not revenue or profit. ' +
+        'Set includeRelatedAccounts=true for a whole synthetic branch including same-prefix siblings. ' +
         'Omit companyKey when unnamed; when named, use find_counterparty — never invent. ' +
         'For entry-by-entry lines use get_account_card.',
       inputSchema,
@@ -131,45 +139,60 @@ export function registerAccountReviewTool(server: McpServer): void {
           companyScope: company.companyScope,
         };
 
-        const config = loadReportWorkerConfig();
-        if (!config) {
-          return toolFailure(
-            'WORKER_NOT_CONFIGURED',
-            'GEDEMIN_WORKER_USER / GEDEMIN_WORKER_PASSWORD not set'
-          );
+        const chart = await resolveActiveChart(db, company.companyKey);
+        const nameIndex = chart.ok ? await loadAccountNameIndex(db, chart.accountKey) : {
+          byAlias: new Map<string, string>(),
+          byId: new Map(),
+          offbalanceByAlias: new Map<string, number>(),
+        };
+        const relatedSiblingAccounts = chart.ok ? await findRelatedSiblingAccounts(db, {
+          accountKey: params.accountKey,
+          chartRootId: chart.accountKey,
+          alias: account.alias,
+        }) : [];
+        const relatedKeys = args.includeRelatedAccounts ? relatedSiblingAccounts.map(item => item.accountKey) : [];
+        let raw: WorkerReviewResponse;
+        const periodDays = (Date.parse(args.dateEnd) - Date.parse(args.dateBegin)) / 86_400_000 + 1;
+        const closeDate = periodDays >= LONG_REVIEW_DAYS || relatedKeys.length > 0
+          ? await readBalanceSnapshotDate(db).catch(() => null)
+          : null;
+        if (closeDate) {
+          const scope = await db.executeSql.run(accountReviewAccountsSql(params, relatedKeys), undefined, { applyRowLimit: false });
+          const accountKeys = scope.rows.map((row) => Number(row.ID)).filter((id) => Number.isSafeInteger(id) && id > 0);
+          const result = await db.executeSql.run(buildAccountReviewSql(params, closeDate, accountKeys), undefined, {
+            applyRowLimit: false,
+          });
+          const [balance, ...lines] = result.rows;
+          raw = {
+            source: 'ac_entry_review_sql',
+            saldoBeginNcu: formatMoney(balance?.OPENING),
+            saldoEndNcu: formatMoney(balance?.CLOSING),
+            rows: lines.map((row) => ({
+              alias: String(row.ALIAS ?? ''),
+              corrAlias: String(row.CORRALIAS ?? ''),
+              ncuDebit: formatMoney(row.NCU_DEBIT),
+              ncuCredit: formatMoney(row.NCU_CREDIT),
+            })),
+          };
+        } else {
+          if (relatedKeys.length) {
+            return toolFailure('CLOSEDATE_UNAVAILABLE', 'A combined account analysis requires the balance snapshot date. Query each branch separately.');
+          }
+          const config = loadReportWorkerConfig();
+          if (!config) {
+            return toolFailure(
+              'WORKER_NOT_CONFIGURED',
+              'GEDEMIN_WORKER_USER / GEDEMIN_WORKER_PASSWORD not set'
+            );
+          }
+          raw = (await new ReportWorkerClient(config).getAccountReview(params)) as WorkerReviewResponse;
         }
-
-        const client = new ReportWorkerClient(config);
-        const raw = (await client.getAccountReview(
-          params
-        )) as WorkerReviewResponse;
 
         if (!raw || raw.ok === false) {
           return toolFailure(
             raw?.error || 'WORKER_REPORT_ERROR',
             raw?.message || raw?.error || 'Worker returned error'
           );
-        }
-
-        let relatedSiblingAccounts: Array<{
-          accountKey: number;
-          alias: string;
-          name: string;
-          accountType: string;
-        }> = [];
-        let nameIndex = {
-          byAlias: new Map<string, string>(),
-          byId: new Map(),
-          offbalanceByAlias: new Map<string, number>(),
-        };
-        const chart = await resolveActiveChart(db, company.companyKey);
-        if (chart.ok) {
-          nameIndex = await loadAccountNameIndex(db, chart.accountKey);
-          relatedSiblingAccounts = await findRelatedSiblingAccounts(db, {
-            accountKey: params.accountKey,
-            chartRootId: chart.accountKey,
-            alias: account.alias,
-          });
         }
 
         const rows = (raw.rows ?? []).map((row) => {
@@ -211,6 +234,8 @@ export function registerAccountReviewTool(server: McpServer): void {
           turnoverDebitNcu: turnover.turnoverDebitNcu,
           turnoverCreditNcu: turnover.turnoverCreditNcu,
           relatedSiblingAccounts,
+          includedRelatedAccounts: relatedKeys.length > 0,
+          operatingSummary: summarizeOperatingMovements([params.accountKey, ...relatedKeys], nameIndex, rows),
           rows,
           rowCount: rows.length,
         });

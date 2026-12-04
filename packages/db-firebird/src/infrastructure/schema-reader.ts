@@ -1,114 +1,82 @@
 import type {
   ColumnInfo,
+  FieldMatch,
   ISchemaReader,
+  TablePage,
   TableInfo,
 } from '../ports/ISchemaReader';
 import type {
   FieldConstraintType,
   TableFieldConstraints,
 } from '../ports/table-field-constraints';
-import type { IReadQueryExecutor } from '../ports/IReadQueryExecutor';
+import type { IReadQueryExecutor, QueryParams } from '../ports/IReadQueryExecutor';
 
 const DEFAULT_SEARCH_LIMIT = 30;
 
-const LIST_TABLES_RDB_ONLY_SQL = `
-SELECT TRIM(R.RDB$RELATION_NAME) AS TABLE_NAME
-FROM RDB$RELATIONS R
-WHERE COALESCE(R.RDB$SYSTEM_FLAG, 0) = 0
-  AND R.RDB$VIEW_BLR IS NULL
-ORDER BY 1
-`;
+const USER_TABLE_FILTER = 'COALESCE(R.RDB$SYSTEM_FLAG, 0) = 0 AND R.RDB$VIEW_BLR IS NULL';
+const SEARCH_TERM = 'CAST(:q AS VARCHAR(255) CHARACTER SET UTF8)';
 
-const LIST_TABLES_SQL = `
-SELECT
-  TRIM(R.RDB$RELATION_NAME) AS TABLE_NAME,
-  TRIM(AR.LNAME) AS LNAME,
-  TRIM(AR.LSHORTNAME) AS LSHORTNAME
-FROM RDB$RELATIONS R
-LEFT JOIN AT_RELATIONS AR
-  ON TRIM(AR.RELATIONNAME) = TRIM(R.RDB$RELATION_NAME)
-WHERE COALESCE(R.RDB$SYSTEM_FLAG, 0) = 0
-  AND R.RDB$VIEW_BLR IS NULL
-ORDER BY 1
-`;
+function tableCatalogSql(withLabels: boolean, search: boolean, page: boolean): string {
+  const name = 'R.RDB$RELATION_NAME';
+  const matches = [name];
+  if (withLabels) matches.push('AR.LNAME', 'AR.LSHORTNAME', 'AR.DESCRIPTION');
+  return `
+    SELECT ${page ? 'FIRST (:limit) SKIP (:offset)' : ''}
+      TRIM(${name}) AS TABLE_NAME
+      ${withLabels ? ', AR.LNAME, AR.LSHORTNAME' : ''}
+      ${withLabels && search ? ', AR.DESCRIPTION' : ''}
+    FROM RDB$RELATIONS R
+    ${withLabels ? 'LEFT JOIN AT_RELATIONS AR ON AR.RELATIONNAME = R.RDB$RELATION_NAME' : ''}
+    WHERE ${USER_TABLE_FILTER}
+      ${search ? `AND (${matches.map(field => `UPPER(${field}) CONTAINING ${SEARCH_TERM}`).join(' OR ')})` : ''}
+    ORDER BY ${search ? `CASE WHEN UPPER(${name}) = ${SEARCH_TERM} THEN 0 ELSE 1 END,` : ''}
+      ${name}`;
+}
 
-const SEARCH_TABLES_SQL = `
-SELECT FIRST :limit
-  TRIM(AR.RELATIONNAME) AS TABLE_NAME,
-  TRIM(AR.LNAME) AS LNAME,
-  TRIM(AR.LSHORTNAME) AS LSHORTNAME,
-  TRIM(AR.DESCRIPTION) AS DESCRIPTION
-FROM AT_RELATIONS AR
-WHERE (
-  UPPER(TRIM(AR.LNAME)) CONTAINING UPPER(:q)
-  OR UPPER(TRIM(AR.LSHORTNAME)) CONTAINING UPPER(:q)
-  OR UPPER(TRIM(AR.DESCRIPTION)) CONTAINING UPPER(:q)
-  OR UPPER(TRIM(AR.RELATIONNAME)) CONTAINING UPPER(:q)
-)
-AND EXISTS (
-  SELECT 1 FROM RDB$RELATIONS R
-  WHERE TRIM(R.RDB$RELATION_NAME) = TRIM(AR.RELATIONNAME)
-    AND COALESCE(R.RDB$SYSTEM_FLAG, 0) = 0
-    AND R.RDB$VIEW_BLR IS NULL
-)
-ORDER BY AR.LNAME
-`;
+function fieldSearchSql(withLabels: boolean, scoped: boolean): string {
+  return `
+    SELECT FIRST (:limit) TRIM(RF.RDB$RELATION_NAME) AS TABLE_NAME,
+      TRIM(RF.RDB$FIELD_NAME) AS FIELD_NAME ${withLabels ? ', AF.LNAME, AF.LSHORTNAME' : ''}
+    FROM RDB$RELATION_FIELDS RF
+    JOIN RDB$RELATIONS R ON R.RDB$RELATION_NAME = RF.RDB$RELATION_NAME
+    ${withLabels ? `LEFT JOIN AT_RELATION_FIELDS AF ON AF.RELATIONNAME = RF.RDB$RELATION_NAME
+      AND AF.FIELDNAME = RF.RDB$FIELD_NAME` : ''}
+    WHERE ${USER_TABLE_FILTER}
+      ${scoped ? 'AND RF.RDB$RELATION_NAME = :tableName' : ''}
+      AND (UPPER(RF.RDB$FIELD_NAME) CONTAINING ${SEARCH_TERM}
+        ${withLabels ? `OR UPPER(AF.LNAME) CONTAINING ${SEARCH_TERM}
+          OR UPPER(AF.LSHORTNAME) CONTAINING ${SEARCH_TERM}` : ''})
+    ORDER BY CASE WHEN UPPER(RF.RDB$FIELD_NAME) = ${SEARCH_TERM} THEN 0 ELSE 1 END,
+      RF.RDB$RELATION_NAME, RF.RDB$FIELD_NAME`;
+}
 
-const DESCRIBE_TABLE_RDB_ONLY_SQL = `
-SELECT
-  TRIM(RF.RDB$FIELD_NAME) AS FIELD_NAME,
-  TRIM(T.RDB$TYPE_NAME) AS FIELD_TYPE,
-  F.RDB$FIELD_LENGTH AS FIELD_LENGTH,
-  RF.RDB$NULL_FLAG AS NULL_FLAG,
-  RF.RDB$FIELD_POSITION AS FIELD_POSITION
-FROM RDB$RELATION_FIELDS RF
-JOIN RDB$FIELDS F ON F.RDB$FIELD_NAME = RF.RDB$FIELD_SOURCE
-LEFT JOIN RDB$TYPES T
-  ON T.RDB$TYPE = F.RDB$FIELD_TYPE AND T.RDB$FIELD_NAME = 'RDB$FIELD_TYPE'
-WHERE TRIM(RF.RDB$RELATION_NAME) = :tableName
-ORDER BY RF.RDB$FIELD_POSITION
-`;
-
-const DESCRIBE_TABLE_SQL = `
-SELECT
-  TRIM(RF.RDB$FIELD_NAME) AS FIELD_NAME,
-  TRIM(T.RDB$TYPE_NAME) AS FIELD_TYPE,
-  F.RDB$FIELD_LENGTH AS FIELD_LENGTH,
-  RF.RDB$NULL_FLAG AS NULL_FLAG,
-  RF.RDB$FIELD_POSITION AS FIELD_POSITION,
-  TRIM(ARF.LNAME) AS LNAME,
-  TRIM(ARF.LSHORTNAME) AS LSHORTNAME,
-  TRIM(AF.REFTABLE) AS REF_TABLE,
-  TRIM(AF.REFLISTFIELD) AS REF_LIST_FIELD,
-  TRIM(AR_REF.LNAME) AS REF_TABLE_LNAME,
-  (
-    SELECT FIRST 1 TRIM(rc2.rdb$relation_name)
-    FROM rdb$relation_fields rf2
-    JOIN rdb$relation_constraints rc ON
-      rc.rdb$relation_name = rf2.rdb$relation_name
-      AND rc.rdb$constraint_type = 'FOREIGN KEY'
-    JOIN rdb$index_segments s ON
-      s.rdb$index_name = rc.rdb$index_name
-      AND s.rdb$field_name = rf2.rdb$field_name
-    JOIN rdb$ref_constraints rfc ON
-      rfc.rdb$constraint_name = rc.rdb$constraint_name
-    JOIN rdb$relation_constraints rc2 ON
-      rc2.rdb$constraint_name = rfc.rdb$const_name_uq
-    WHERE rf2.rdb$relation_name = RF.RDB$RELATION_NAME
-      AND rf2.rdb$field_name = RF.RDB$FIELD_NAME
-  ) AS FK_REF_TABLE
-FROM RDB$RELATION_FIELDS RF
-JOIN RDB$FIELDS F ON F.RDB$FIELD_NAME = RF.RDB$FIELD_SOURCE
-LEFT JOIN RDB$TYPES T
-  ON T.RDB$TYPE = F.RDB$FIELD_TYPE AND T.RDB$FIELD_NAME = 'RDB$FIELD_TYPE'
-LEFT JOIN AT_RELATION_FIELDS ARF
-  ON TRIM(ARF.RELATIONNAME) = TRIM(RF.RDB$RELATION_NAME)
-  AND TRIM(ARF.FIELDNAME) = TRIM(RF.RDB$FIELD_NAME)
-LEFT JOIN AT_FIELDS AF ON TRIM(AF.FIELDNAME) = TRIM(ARF.FIELDSOURCE)
-LEFT JOIN AT_RELATIONS AR_REF ON TRIM(AR_REF.RELATIONNAME) = TRIM(AF.REFTABLE)
-WHERE TRIM(RF.RDB$RELATION_NAME) = :tableName
-ORDER BY RF.RDB$FIELD_POSITION
-`;
+function describeTableSql(withLabels: boolean): string {
+  return `
+    SELECT TRIM(RF.RDB$FIELD_NAME) AS FIELD_NAME, TRIM(T.RDB$TYPE_NAME) AS FIELD_TYPE,
+      F.RDB$FIELD_LENGTH AS FIELD_LENGTH, RF.RDB$NULL_FLAG AS NULL_FLAG,
+      RF.RDB$FIELD_POSITION AS FIELD_POSITION,
+      ${withLabels ? `ARF.LNAME, ARF.LSHORTNAME, AF.REFTABLE AS REF_TABLE,
+        AF.REFLISTFIELD AS REF_LIST_FIELD, AR_REF.LNAME AS REF_TABLE_LNAME,` : ''}
+      (
+        SELECT FIRST 1 TRIM(target.RDB$RELATION_NAME)
+        FROM RDB$RELATION_CONSTRAINTS fk
+        JOIN RDB$INDEX_SEGMENTS seg ON seg.RDB$INDEX_NAME = fk.RDB$INDEX_NAME
+        JOIN RDB$REF_CONSTRAINTS ref ON ref.RDB$CONSTRAINT_NAME = fk.RDB$CONSTRAINT_NAME
+        JOIN RDB$RELATION_CONSTRAINTS target ON target.RDB$CONSTRAINT_NAME = ref.RDB$CONST_NAME_UQ
+        WHERE fk.RDB$RELATION_NAME = RF.RDB$RELATION_NAME AND fk.RDB$CONSTRAINT_TYPE = 'FOREIGN KEY'
+          AND seg.RDB$FIELD_NAME = RF.RDB$FIELD_NAME
+        ORDER BY fk.RDB$CONSTRAINT_NAME
+      ) AS FK_REF_TABLE
+    FROM RDB$RELATION_FIELDS RF
+    JOIN RDB$FIELDS F ON F.RDB$FIELD_NAME = RF.RDB$FIELD_SOURCE
+    LEFT JOIN RDB$TYPES T ON T.RDB$TYPE = F.RDB$FIELD_TYPE AND T.RDB$FIELD_NAME = 'RDB$FIELD_TYPE'
+    ${withLabels ? `LEFT JOIN AT_RELATION_FIELDS ARF ON ARF.RELATIONNAME = RF.RDB$RELATION_NAME
+        AND ARF.FIELDNAME = RF.RDB$FIELD_NAME
+      LEFT JOIN AT_FIELDS AF ON AF.FIELDNAME = ARF.FIELDSOURCE
+      LEFT JOIN AT_RELATIONS AR_REF ON AR_REF.RELATIONNAME = AF.REFTABLE` : ''}
+    WHERE RF.RDB$RELATION_NAME = :tableName
+    ORDER BY RF.RDB$FIELD_POSITION`;
+}
 
 const TABLE_DISPLAY_NAME_SQL = `
 SELECT TRIM(LNAME) AS LNAME, TRIM(LSHORTNAME) AS LSHORTNAME
@@ -172,48 +140,45 @@ export class SchemaReader implements ISchemaReader {
 
   constructor(private readonly executor: IReadQueryExecutor) {}
 
-  async listTables(): Promise<TableInfo[]> {
+  private async readCatalog(sql: (withLabels: boolean) => string, params: QueryParams) {
     try {
-      const result = await this.executor.execute(LIST_TABLES_SQL, undefined, {
-        applyRowLimit: false,
-      });
-      return result.rows.map(mapTableRow);
-    } catch {
-      const result = await this.executor.execute(
-        LIST_TABLES_RDB_ONLY_SQL,
-        undefined,
-        { applyRowLimit: false }
-      );
-      return result.rows.map((row) => ({
-        tableName: String(row.TABLE_NAME ?? row.table_name ?? ''),
-      }));
+      return await this.executor.execute(sql(true), params, { applyRowLimit: false });
+    } catch (error) {
+      // Older Gedemin schemas can lack a label table or one of its columns.
+      if (!(error instanceof Error) || !/table unknown|column unknown|no permission for (?:select|read)/i.test(error.message)) throw error;
+      return this.executor.execute(sql(false), params, { applyRowLimit: false });
     }
   }
 
-  async searchTables(query: string, limit = DEFAULT_SEARCH_LIMIT): Promise<TableInfo[]> {
-    const q = query.trim();
-    if (!q) {
-      return [];
-    }
+  async listTables(page?: TablePage): Promise<TableInfo[]> {
+    const result = await this.readCatalog(labels => tableCatalogSql(labels, false, !!page), { ...page });
+    return result.rows.map(mapTableRow);
+  }
 
-    try {
-      const result = await this.executor.execute(
-        SEARCH_TABLES_SQL,
-        { q, limit: Math.min(Math.max(limit, 1), 100) },
-        { applyRowLimit: false }
-      );
-      return result.rows.map(mapTableRow);
-    } catch {
-      const all = await this.listTables();
-      const upper = q.toUpperCase();
-      return all
-        .filter(
-          (t) =>
-            t.tableName.toUpperCase().includes(upper) ||
-            (t.displayName?.toUpperCase().includes(upper) ?? false)
-        )
-        .slice(0, limit);
-    }
+  async searchTables(query: string, limit = DEFAULT_SEARCH_LIMIT): Promise<TableInfo[]> {
+    const q = query.trim().toUpperCase();
+    if (!q) return [];
+    const result = await this.readCatalog(labels => tableCatalogSql(labels, true, true), {
+      q, offset: 0, limit: Math.min(Math.max(limit, 1), 100),
+    });
+    return result.rows.map(mapTableRow);
+  }
+
+  async searchFields(query: string, tableName?: string, limit = DEFAULT_SEARCH_LIMIT): Promise<FieldMatch[]> {
+    const q = query.trim().toUpperCase();
+    if (!q) return [];
+    const scope = tableName?.trim().toUpperCase();
+    const result = await this.readCatalog(labels => fieldSearchSql(labels, !!scope), {
+      q, tableName: scope, limit: Math.min(Math.max(limit, 1), 100),
+    });
+    return result.rows.map(row => {
+      const displayName = pickGedeminLabel(row.LNAME, row.LSHORTNAME);
+      return {
+        tableName: String(row.TABLE_NAME),
+        fieldName: String(row.FIELD_NAME),
+        ...(displayName ? { displayName } : {}),
+      };
+    });
   }
 
   async describeTable(tableName: string): Promise<ColumnInfo[]> {
@@ -225,21 +190,8 @@ export class SchemaReader implements ISchemaReader {
     const params = { tableName: normalized };
     const constraintByField = await this.loadConstraintTypeByField(normalized);
 
-    try {
-      const result = await this.executor.execute(
-        DESCRIBE_TABLE_SQL,
-        params,
-        { applyRowLimit: false }
-      );
-      return this.mapDescribeRows(result.rows, constraintByField);
-    } catch {
-      const result = await this.executor.execute(
-        DESCRIBE_TABLE_RDB_ONLY_SQL,
-        params,
-        { applyRowLimit: false }
-      );
-      return this.mapDescribeRows(result.rows, constraintByField);
-    }
+    const result = await this.readCatalog(describeTableSql, params);
+    return this.mapDescribeRows(result.rows, constraintByField);
   }
 
   async getTableFieldConstraints(

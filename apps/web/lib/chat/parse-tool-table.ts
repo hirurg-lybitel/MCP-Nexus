@@ -21,6 +21,69 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
+function resultRecord(text: string): Record<string, unknown> | null {
+  try {
+    const record = asRecord(JSON.parse(text));
+    return record && !record.error ? record : null;
+  } catch {
+    return null;
+  }
+}
+
+export function isSqlQueryTool(toolName: string): boolean {
+  return toolName === 'run_sql' || toolName === 'execute_sql';
+}
+
+function sqlParams(input: Record<string, unknown>) {
+  return asRecord(input.params) ?? undefined;
+}
+
+function paramValues(input: Record<string, unknown> | undefined): string {
+  return JSON.stringify(Object.entries(input ?? {}).sort(([a], [b]) => a.localeCompare(b)));
+}
+
+/** Tracks the last SQL call in a single chat turn, including empty results and failures. */
+export class FinalSqlResult {
+  private latest: { sql: string; params?: Record<string, unknown>; result: Record<string, unknown> | null } | undefined;
+
+  capture(input: Record<string, unknown>, result: string): void {
+    const payload = resultRecord(result);
+    this.latest = {
+      sql: typeof input.sql === 'string' ? input.sql.trim() : '',
+      params: sqlParams(input),
+      result: Array.isArray(payload?.rows) ? payload : null,
+    };
+  }
+
+  present(input: Record<string, unknown>): Record<string, unknown> | undefined {
+    const sql = typeof input.sql === 'string' ? input.sql.trim() : '';
+    const latest = this.latest;
+    if (!sql && !latest) return undefined;
+    if (!latest?.result || !sql || sql !== latest.sql || paramValues(sqlParams(input)) !== paramValues(latest.params)) {
+      return {
+        error: 'The web chat displays the final SQL result automatically. To customize it, pass the same SQL and parameters as the last successful query.',
+        code: 'PRESENT_SQL_RESULT_MISMATCH',
+      };
+    }
+
+    latest.result.title = input.title;
+    latest.result.tableName = input.tableName;
+    latest.result.columnLabels = input.columnLabels;
+    return { rowCount: latest.result.rowCount, title: latest.result.title, truncated: latest.result.truncated };
+  }
+
+  table(defaultTitle: string): TableDisplayData | null {
+    if (!this.latest?.result) return null;
+    const { sql, params, result } = this.latest;
+    return buildQueryResultTable({ ...result, sql, params }, defaultTitle, true);
+  }
+
+  hasRows(): boolean {
+    const rows = this.latest?.result?.rows;
+    return Array.isArray(rows) && rows.length > 0;
+  }
+}
+
 export function parseTableFromToolResult(
   toolName: string,
   resultText: string
@@ -29,20 +92,17 @@ export function parseTableFromToolResult(
     return parseAccountingToolTable(toolName, resultText);
   }
 
-  let data: unknown;
-  try {
-    data = JSON.parse(resultText);
-  } catch {
-    return null;
-  }
+  const record = resultRecord(resultText);
+  return record ? buildQueryResultTable(record) : null;
+}
 
-  const record = asRecord(data);
-  if (!record || record.error) {
-    return null;
-  }
-
+function buildQueryResultTable(
+  record: Record<string, unknown>,
+  defaultTitle = 'Query result',
+  finalSql = false
+): TableDisplayData | null {
   const rows = record.rows;
-  if (!Array.isArray(rows) || rows.length === 0) {
+  if (!Array.isArray(rows)) {
     return null;
   }
 
@@ -50,7 +110,7 @@ export function parseTableFromToolResult(
     .map(asRecord)
     .filter((r): r is Record<string, unknown> => r !== null);
 
-  if (rowObjects.length === 0) {
+  if (rowObjects.length === 0 && (!finalSql || rows.length > 0)) {
     return null;
   }
 
@@ -62,20 +122,20 @@ export function parseTableFromToolResult(
   const title =
     typeof record.title === 'string' && record.title.trim()
       ? record.title.trim()
-      : 'Query result';
+      : defaultTitle;
 
-  const columns = built.columns.map((key) => ({
+  const displayKeySet = new Set(built.columns);
+  const allKeys = [...new Set(rowObjects.flatMap((row) => Object.keys(row)))];
+  const displayKeys = finalSql ? allKeys.filter((key) => displayKeySet.has(key)) : built.columns;
+  const columns = displayKeys.map((key) => ({
     key,
     label: labelForColumn(key, columnLabels),
     meta: columnMetaForKey(columnMetaMap, key),
   }));
 
-  const displayKeySet = new Set(built.columns);
-  const allKeys = [
-    ...new Set(rowObjects.flatMap((row) => Object.keys(row))),
-  ].sort();
   const hiddenColumns = allKeys
     .filter((key) => !displayKeySet.has(key))
+    .sort()
     .map((key) => ({
       key,
       label: labelForColumn(key, columnLabels),
@@ -99,6 +159,7 @@ export function parseTableFromToolResult(
 
   return {
     title,
+    ...(finalSql ? { forceTable: true } : {}),
     columns,
     hiddenColumns:
       hiddenColumns.length > 0 ? hiddenColumns : undefined,

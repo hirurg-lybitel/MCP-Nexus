@@ -39,6 +39,25 @@ describe('resolveWorkerUrls', () => {
 });
 
 describe('WorkerPool', () => {
+  it('decodes Windows-1251 names from saved reports', async () => {
+    const body = Buffer.concat([
+      Buffer.from('{"ok":true,"rows":[{"NAME":"'),
+      Buffer.from([0xd1, 0xf7, 0xb8, 0xf2]),
+      Buffer.from('"}]}'),
+    ]);
+    const pool = new WorkerPool({
+      urls: ['http://127.0.0.1:9080'],
+      token: 't',
+      requestTimeoutMs: 1_000,
+      queueTimeoutMs: 1_000,
+      fetchImpl: async () => new Response(body),
+    });
+    assert.deepEqual(await pool.request('/mcp/run_report_config_v2', {}), {
+      ok: true,
+      rows: [{ NAME: 'Счёт' }],
+    });
+  });
+
   it('runs two requests on two slots in parallel', async () => {
     const seen = new Set<string>();
     let concurrent = 0;

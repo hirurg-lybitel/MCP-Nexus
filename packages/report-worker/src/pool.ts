@@ -196,7 +196,18 @@ export class WorkerPool {
     const timer = setTimeout(() => controller.abort(), this.requestTimeoutMs);
     try {
       const res = await this.fetchImpl(url, { signal: controller.signal });
-      const text = await res.text();
+      let text: string;
+      if (path === '/mcp/run_report_config' || path === '/mcp/run_report_config_v2') {
+        const body = await res.arrayBuffer();
+        // The Windows worker can write native report strings in its ANSI code page.
+        try {
+          text = new TextDecoder('utf-8', { fatal: true }).decode(body);
+        } catch {
+          text = new TextDecoder('windows-1251').decode(body);
+        }
+      } else {
+        text = await res.text();
+      }
       if (!res.ok) {
         throw new ReportWorkerError(
           text.slice(0, 500) || res.statusText,

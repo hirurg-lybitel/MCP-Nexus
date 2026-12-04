@@ -29,3 +29,12 @@ export function reportClassForConfig(className: string): string | null {
   const key = String(className ?? '').trim();
   return CLASS_TO_REPORT[key] ?? null;
 }
+
+export function configClassesForFilter(filter: string): string[] {
+  const normalize = (value: string) => value.trim().toLowerCase().replace(/ё/g, 'е');
+  const key = normalize(filter);
+  const found = Object.entries(CLASS_TO_KIND)
+    .filter(([name, kind]) => normalize(name) === key || normalize(kind) === key)
+    .map(([name]) => name);
+  return found.length ? found : [filter.trim()];
+}

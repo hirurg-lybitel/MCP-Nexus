@@ -40,6 +40,10 @@ describe('detectResultViewMode', () => {
     );
   });
 
+  it('keeps table actions for a single-row SQL result', () => {
+    assert.equal(detectResultViewMode(sampleData({ forceTable: true })), 'table');
+  });
+
   it('returns table for wide single row', () => {
     assert.equal(
       detectResultViewMode(

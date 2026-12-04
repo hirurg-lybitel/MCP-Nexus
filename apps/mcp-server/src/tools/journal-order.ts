@@ -1,5 +1,4 @@
 import type { McpServer } from '@modelcontextprotocol/server';
-import { journalOrderSql } from '@mcp-nexus/accounting-sql';
 import * as z from 'zod/v4';
 import { resolveAccountKey } from '../lib/account-key.js';
 import {
@@ -8,7 +7,8 @@ import {
   type AccountNameIndex,
 } from '../lib/account-names.js';
 import { resolveActiveChart } from '../lib/active-chart.js';
-import { addMoney, formatMoney } from '../lib/money.js';
+import { addMoney, compareMoney, formatMoney } from '../lib/money.js';
+import { buildJournalOrderSql, journalAccountKeysSql, type JournalGrouping } from '../lib/journal-order-sql.js';
 import {
   accountKeyParam,
   allHoldingCompaniesParam,
@@ -44,6 +44,7 @@ const outputSchema = z.object({
   companyKey: z.number().optional(),
   ...companyOutputFields,
   accountKey: z.number().optional(),
+  accountAlias: z.string().optional(),
   dateBegin: z.string().optional(),
   dateEnd: z.string().optional(),
   includeInternal: z.boolean().optional(),
@@ -89,8 +90,9 @@ interface JoLine {
  */
 export function pivotJournal(
   entries: JoLine[],
-  groupBy: 'ENTRYDATE' | 'MONTH' | 'NONE',
-  nameIndex?: AccountNameIndex
+  groupBy: JournalGrouping,
+  nameIndex?: AccountNameIndex,
+  scopeAlias?: string
 ): Record<string, unknown>[] {
   type Bucket = {
     key: string;
@@ -124,7 +126,7 @@ export function pivotJournal(
     if (!bucket) {
       bucket = {
         key,
-        alias,
+        alias: scopeAlias ?? alias,
         ncuDebit: '0',
         ncuCredit: '0',
         corr: {},
@@ -149,20 +151,26 @@ export function pivotJournal(
   const keys = [...buckets.keys()].sort();
   return keys.map((k) => {
     const b = buckets.get(k)!;
+    const correspondence = Object.entries(b.corr)
+      .sort(([a], [c]) => a.localeCompare(c))
+      .map(([corrAlias, sums]) => ({
+        corrAlias,
+        corrAccountName: lookupAccountName(names, corrAlias),
+        ncuDebit: sums.ncuDebit,
+        ncuCredit: sums.ncuCredit,
+      }));
+    const top = (side: 'ncuDebit' | 'ncuCredit') => correspondence
+      .filter(row => compareMoney(row[side], '0') > 0)
+      .sort((a, b) => compareMoney(b[side], a[side]))
+      .slice(0, 10);
     const out: Record<string, unknown> = {
       groupKey: b.key,
       alias: b.alias,
       accountName: lookupAccountName(names, b.alias),
       ncuDebit: b.ncuDebit,
       ncuCredit: b.ncuCredit,
-      correspondence: Object.entries(b.corr)
-        .sort(([a], [c]) => a.localeCompare(c))
-        .map(([corrAlias, sums]) => ({
-          corrAlias,
-          corrAccountName: lookupAccountName(names, corrAlias),
-          ncuDebit: sums.ncuDebit,
-          ncuCredit: sums.ncuCredit,
-        })),
+      correspondence,
+      ...(groupBy === 'ENTRYDATE' ? {} : { topDebit: top('ncuDebit'), topCredit: top('ncuCredit') }),
     };
     if (groupBy === 'ENTRYDATE') out.entryDate = b.key;
     if (groupBy === 'MONTH') out.month = b.key;
@@ -186,8 +194,8 @@ export function registerJournalOrderTool(server: McpServer): void {
       title: 'Journal-order (журнал-ордер)',
       description:
         'Journal-order view for one account and period: rows grouped by date/month with turnover and correspondence breakdown. ' +
-        'Built from Firebird CTE over AC_ENTRY issimple pairs (not AccCard dump). ' +
-        'For month or period totals set groupBy=MONTH (or NONE) and read ncuDebit/ncuCredit from the returned rows — never sum daily ENTRYDATE rows yourself. ' +
+        'Use for an explicitly requested journal/order or correspondence breakdown. For a comparison of account turnovers use get_trial_balance. For revenue, taxes, costs and financial result use get_account_analysis. ' +
+        'For journal month or period totals set groupBy=MONTH or NONE. Read ncuDebit/ncuCredit and the pre-ranked topDebit/topCredit for leading counterparts. ' +
         'Resolve accountKey via find_account. Omit companyKey when unnamed; when named, use find_counterparty — never invent. ' +
         'Do not rebuild with run_sql.',
       inputSchema,
@@ -224,19 +232,9 @@ export function registerJournalOrderTool(server: McpServer): void {
           companyScope: company.companyScope,
         };
 
-        const sql = journalOrderSql(
-          {
-            accountKey: params.accountKey,
-            withSubAccounts: params.withSubAccounts,
-          },
-          { dateBegin: params.dateBegin, dateEnd: params.dateEnd },
-          {
-            companyKey: params.companyKey,
-            allHoldingCompanies: params.allHoldingCompanies,
-          },
-          { excludeInternal: !params.includeInternal }
-        );
-        const result = await db.executeSql.run(sql);
+        const scope = await db.executeSql.run(journalAccountKeysSql(params), undefined, { applyRowLimit: false });
+        const keys = scope.rows.map(row => Number(row.ID)).filter(id => Number.isSafeInteger(id) && id > 0);
+        const result = await db.executeSql.run(buildJournalOrderSql(params, keys, groupBy), undefined, { applyRowLimit: false });
         const lines: JoLine[] = result.rows.map((raw) => {
           const row = raw as Record<string, unknown>;
           return {
@@ -264,13 +262,14 @@ export function registerJournalOrderTool(server: McpServer): void {
           nameIndex = await loadAccountNameIndex(db, chart.accountKey);
         }
 
-        const rows = pivotJournal(lines, groupBy, nameIndex);
+        const rows = pivotJournal(lines, groupBy, nameIndex, account.alias);
         return toolSuccess({
-          source: 'ac_entry_issimple_pivot',
+          source: 'ac_entry_journal',
           companyKey: params.companyKey,
           companyName: company.companyName,
           companyScope: company.companyScope,
           accountKey: params.accountKey,
+          accountAlias: account.alias,
           dateBegin: params.dateBegin,
           dateEnd: params.dateEnd,
           includeInternal: params.includeInternal,

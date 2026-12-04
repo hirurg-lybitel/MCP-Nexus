@@ -1,4 +1,5 @@
 import type { TableColumn } from '@/types';
+import { cellKindFromFieldType } from './cell-format';
 
 export type ChartSpec =
   | { chartable: false }
@@ -82,8 +83,9 @@ export function detectChartSpec(
   }
 
   const numericKeys = columns
-    .map((col) => col.key)
-    .filter((key) => numericRatio(rows, key) >= NUMERIC_RATIO_THRESHOLD);
+    .filter((col) => cellKindFromFieldType(col.meta?.fieldType) !== 'text'
+      && numericRatio(rows, col.key) >= NUMERIC_RATIO_THRESHOLD)
+    .map((col) => col.key);
 
   if (numericKeys.length === 0) {
     return { chartable: false };
@@ -92,8 +94,9 @@ export function detectChartSpec(
   const valueKey = numericKeys[0]!;
 
   const labelCandidates = columns
+    .filter((col) => col.key !== valueKey && (cellKindFromFieldType(col.meta?.fieldType) === 'text'
+      || numericRatio(rows, col.key) < NUMERIC_RATIO_THRESHOLD))
     .map((col) => col.key)
-    .filter((key) => key !== valueKey && numericRatio(rows, key) < NUMERIC_RATIO_THRESHOLD)
     .map((key) => ({ key, unique: uniqueLabelCount(rows, key) }))
     .filter(
       ({ unique }) =>

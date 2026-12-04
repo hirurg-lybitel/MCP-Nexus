@@ -30,7 +30,7 @@ describe('AgentToolProjector', () => {
     assert.equal(model.rows, undefined);
   });
 
-  it('slims describe_table columns for model context', () => {
+  it('keeps types and keys in the model schema while omitting redundant column metadata', () => {
     const full = JSON.stringify({
       tableName: 'GD_USER',
       columns: [
@@ -38,6 +38,7 @@ describe('AgentToolProjector', () => {
           fieldName: 'NAME',
           displayName: 'Имя',
           fieldType: 'VARCHAR',
+          constraintType: 'PRIMARY KEY',
           fieldLength: 80,
           nullable: true,
           position: 0,
@@ -60,7 +61,9 @@ describe('AgentToolProjector', () => {
 
     assert.equal(model.columns.length, 2);
     assert.equal(model.columns[0]?.fieldName, 'NAME');
-    assert.equal(model.columns[0]?.fieldType, undefined);
+    assert.equal(model.columns[0]?.fieldType, 'VARCHAR');
+    assert.equal(model.columns[0]?.constraintType, 'PRIMARY KEY');
+    assert.equal(model.columns[0]?.fieldLength, undefined);
     assert.equal(model.columns[1]?.sensitive, true);
   });
 

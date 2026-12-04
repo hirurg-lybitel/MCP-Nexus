@@ -1,9 +1,11 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { SERVER_INSTRUCTIONS } from './instructions.js';
 import { installToolAudit } from './lib/audit.js';
+import { registerFirebirdPrompts } from './prompts/firebird.js';
 import { registerAccountCardTool } from './tools/account-card.js';
 import { registerAccountReviewTool } from './tools/account-review.js';
 import { registerAnalyticsBalanceTool } from './tools/analytics-balance.js';
+import { registerAnalyticsTurnoversTool } from './tools/analytics-turnovers.js';
 import {
   registerAccountSaldoTool,
   registerBalanceTool,
@@ -21,7 +23,9 @@ import {
 } from './tools/get-documents.js';
 import { registerReportConfigTools } from './tools/report-configs.js';
 import { registerRunSqlTool } from './tools/run-sql.js';
+import { registerSchemaTools } from './tools/schema.js';
 import { registerTrialBalanceTool } from './tools/trial-balance.js';
+import { registerBalanceSummaryTool } from './tools/summarize-balances.js';
 
 export const SERVER_INFO = {
   name: 'mcp-nexus',
@@ -43,15 +47,17 @@ export function createServer(): McpServer {
   });
 
   installToolAudit(server);
-  // Advertise prompts so clients get [] instead of Method not found (-32601).
-  // Catalog prompts arrive in stage 4/5; until then the list is empty.
+  registerFirebirdPrompts(server);
 
   registerRunSqlTool(server);
+  registerSchemaTools(server);
   registerChartOfAccountsTool(server);
   registerTrialBalanceTool(server);
+  registerBalanceSummaryTool(server);
   registerBalanceTool(server);
   registerAccountSaldoTool(server);
   registerAnalyticsBalanceTool(server);
+  registerAnalyticsTurnoversTool(server);
   registerAccountCardTool(server);
   registerAccountReviewTool(server);
   registerJournalOrderTool(server);

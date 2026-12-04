@@ -52,6 +52,20 @@ export function validateClientMcpAuth(
   return { ok: true, bearerToken: token };
 }
 
+/** The loopback web app receives this header from the authenticated HTTPS gateway. */
+export function isManagedLanWebRequest(request: Request): boolean {
+  const expected = getMcpApiKey();
+  return Boolean(
+    process.env.MCP_LAN_WEB_PORT?.trim()
+      && expected
+      && request.headers.get('x-mcp-lan-web') === '1'
+      && validateMcpApiKey(
+        extractMcpAuthToken(request.headers.get('authorization') ?? undefined, undefined),
+        expected
+      )
+  );
+}
+
 export function extractMcpAuthToken(
   authorization: string | null | undefined,
   apiKeyHeader: string | string[] | undefined

@@ -2,8 +2,6 @@ import type { TableDisplayData } from '@/types';
 import { labelForColumn, normalizeColumnLabels } from './column-labels';
 import { buildDisplayTableFromRows } from './column-picker';
 
-const MAX_ACCOUNTING_UI_ROWS = 300;
-
 const ACCOUNTING_COLUMN_LABELS: Record<string, string> = {
   ACCOUNT_ALIAS: 'Счёт',
   ACCOUNT_NAME: 'Название',
@@ -16,6 +14,9 @@ const ACCOUNTING_COLUMN_LABELS: Record<string, string> = {
   END_CREDIT: 'Сальдо кон. Кт',
   OFFBALANCE: 'Забаланс',
   alias: 'Счёт',
+  accountAlias: 'Счёт',
+  ALIAS: 'Счёт',
+  NAME: 'Название',
   accountName: 'Название',
   corrAlias: 'Корр. счёт',
   corrAccountName: 'Корр. название',
@@ -37,6 +38,19 @@ const ACCOUNTING_COLUMN_LABELS: Record<string, string> = {
   analyticsId: 'ID аналитики',
   analyticsName: 'Контрагент / значение',
   lastEntryDate: 'Последняя проводка',
+  balanceNcu: 'Сальдо NCU',
+  amountNcu: 'Сумма NCU',
+  role: 'Показатель',
+  measure: 'Вид сальдо',
+  group: 'Группа',
+  balanceSide: 'Сторона',
+  rank: 'Место',
+  NCU_BEGIN_DEBIT: 'Сальдо нач. Дт',
+  NCU_BEGIN_CREDIT: 'Сальдо нач. Кт',
+  NCU_DEBIT: 'Оборот Дт',
+  NCU_CREDIT: 'Оборот Кт',
+  NCU_END_DEBIT: 'Сальдо кон. Дт',
+  NCU_END_CREDIT: 'Сальдо кон. Кт',
 };
 
 type RowSource = {
@@ -82,6 +96,14 @@ const ACCOUNTING_ROW_SOURCES: Record<string, RowSource> = {
   get_account_saldo: {
     keys: ['rows'],
     title: balanceTitle,
+  },
+  summarize_balances: {
+    keys: ['rows'],
+    title: (r) => typeof r.dateEnd === 'string' ? `Сальдо на ${r.dateEnd}` : 'Сальдо по счетам',
+  },
+  compare_cash_coverage: {
+    keys: ['rows'],
+    title: (r) => typeof r.dateEnd === 'string' ? `Сальдо на ${r.dateEnd}` : 'Сальдо по счетам',
   },
   get_analytics_balance: {
     keys: ['rows'],
@@ -129,6 +151,17 @@ const ACCOUNTING_ROW_SOURCES: Record<string, RowSource> = {
     title: () => 'Сохранённый отчёт',
   },
 };
+
+function trialBalanceColumns(toolName: string, allKeys: string[]) {
+  const amounts = ['BEGIN_DEBIT', 'BEGIN_CREDIT', 'DEBIT', 'CREDIT', 'END_DEBIT', 'END_CREDIT'];
+  if (toolName === 'get_trial_balance') {
+    return ['ACCOUNT_ALIAS', 'ACCOUNT_NAME', ...amounts].filter(key => allKeys.includes(key));
+  }
+  if (toolName === 'run_report_config' && allKeys.includes('NCU_BEGIN_DEBIT')) {
+    return ['ALIAS', 'NAME', ...amounts.map(key => `NCU_${key}`)].filter(key => allKeys.includes(key));
+  }
+  return [];
+}
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' && !Array.isArray(value)
@@ -180,7 +213,8 @@ export function isAccountingTableTool(toolName: string): boolean {
 
 export function parseAccountingToolTable(
   toolName: string,
-  resultText: string
+  resultText: string,
+  view: 'main' | 'correspondence' | 'financial' | 'coverage' = 'main'
 ): TableDisplayData | null {
   const source = ACCOUNTING_ROW_SOURCES[toolName];
   if (!source) return null;
@@ -197,47 +231,125 @@ export function parseAccountingToolTable(
     return null;
   }
 
-  const rowObjects = pickRowArray(record, source.keys);
-  if (!rowObjects) return null;
+  const rowsFromField = (key: string) => pickRowArray(record, [key]) ?? [];
+  const rankedRows = toolName === 'get_analytics_balance' && record.side === 'both'
+    ? [
+      ...rowsFromField('topDebit').map((row, i) => ({ ...row, balanceSide: 'Дебет', rank: i + 1 })),
+      ...rowsFromField('topCredit').map((row, i) => ({ ...row, balanceSide: 'Кредит', rank: i + 1 })),
+    ]
+    : [];
+  let rowObjects: Record<string, unknown>[] | null;
+  switch (view) {
+    case 'correspondence': rowObjects = journalCorrespondence(record); break;
+    case 'financial': rowObjects = financialRows(record); break;
+    case 'coverage': rowObjects = coverageRows(record); break;
+    default:
+      rowObjects = rankedRows.length ? rankedRows
+        : toolName === 'get_journal_order' ? journalTotals(record)
+        : pickRowArray(record, source.keys);
+  }
+  if (!rowObjects?.length) return null;
 
-  const truncated =
-    Boolean(record.truncated) || rowObjects.length > MAX_ACCOUNTING_UI_ROWS;
-  const capped =
-    rowObjects.length > MAX_ACCOUNTING_UI_ROWS
-      ? rowObjects.slice(0, MAX_ACCOUNTING_UI_ROWS)
-      : rowObjects;
+  const truncated = Boolean(record.truncated);
 
   const columnLabels = normalizeColumnLabels({
     ...ACCOUNTING_COLUMN_LABELS,
     ...(asRecord(record.columnLabels) as Record<string, string> | null),
   });
-  const built = buildDisplayTableFromRows(capped);
-
-  const columns = built.columns.map((key) => ({
+  const allKeys = [...new Set(rowObjects.flatMap((row) => Object.keys(row)))].sort();
+  const preferredColumns = trialBalanceColumns(toolName, allKeys);
+  const displayKeys = preferredColumns.length
+    ? preferredColumns
+    : buildDisplayTableFromRows(rowObjects).columns;
+  const columns = displayKeys.map((key) => ({
     key,
     label: labelForColumn(key, columnLabels),
+    meta: accountingColumnMeta(key),
   }));
 
-  const displayKeySet = new Set(built.columns);
-  const allKeys = [...new Set(capped.flatMap((row) => Object.keys(row)))].sort();
+  const displayKeySet = new Set(displayKeys);
   const hiddenColumns = allKeys
     .filter((key) => !displayKeySet.has(key))
     .map((key) => ({
       key,
       label: labelForColumn(key, columnLabels),
+      meta: accountingColumnMeta(key),
     }));
 
   return {
-    title: source.title(record),
+    title: view === 'correspondence' ? `${source.title(record)} · корреспонденции`
+      : view === 'financial' ? 'Показатели текущей деятельности'
+      : view === 'coverage' ? 'Покрытие обязательств' : source.title(record),
+    forceTable: view !== 'main' || undefined,
     columns,
     hiddenColumns: hiddenColumns.length > 0 ? hiddenColumns : undefined,
-    rows: capped,
+    rows: rowObjects,
     meta: {
       rowCount:
-        typeof record.rowCount === 'number' ? record.rowCount : rowObjects.length,
+        view === 'main' && !rankedRows.length && typeof record.rowCount === 'number'
+          ? record.rowCount : rowObjects.length,
       truncated,
-      hiddenColumnCount: built.hiddenColumnCount,
-      allColumnCount: built.allColumnCount,
+      hiddenColumnCount: hiddenColumns.length,
+      allColumnCount: allKeys.length,
     },
   };
+}
+
+function financialRows(record: Record<string, unknown>) {
+  const summary = asRecord(record.operatingSummary);
+  if (!summary) return [];
+  const labels: Record<string, string> = {
+    revenue: 'Выручка с НДС',
+    vat: 'НДС',
+    salesCost: 'Себестоимость',
+    administration: 'Управленческие расходы',
+    selling: 'Расходы на реализацию',
+  };
+  const rows = Object.entries(asRecord(summary.totalsByRoleNcu) ?? {}).map(([role, amountNcu]) => ({
+    role: labels[role] ?? role, amountNcu,
+  }));
+  if (typeof summary.transferToProfitAndLossNcu === 'string') {
+    rows.push({ role: 'Перенос результата на счёт прибылей и убытков', amountNcu: summary.transferToProfitAndLossNcu });
+  }
+  return rows;
+}
+
+function coverageRows(record: Record<string, unknown>) {
+  const coverage = asRecord(record.coverage);
+  if (!coverage) return [];
+  return [
+    { role: 'Доступные средства', amountNcu: coverage.availableNcu },
+    { role: 'Обязательства', amountNcu: coverage.requiredNcu },
+    { role: coverage.status === 'shortfall' ? 'Разница (дефицит)' : coverage.status === 'surplus' ? 'Разница (избыток)' : 'Разница', amountNcu: coverage.differenceNcu },
+  ];
+}
+
+function accountingColumnMeta(key: string) {
+  const field = key.replace(/_/g, '').toLowerCase();
+  if (['alias', 'accountalias', 'corralias', 'number', 'documentnumber', 'groupkey', 'month'].includes(field)) {
+    return { fieldType: 'VARCHAR' };
+  }
+}
+
+function journalCorrespondence(record: Record<string, unknown>) {
+  if (!Array.isArray(record.rows)) return [];
+  return record.rows.flatMap(value => {
+    const row = asRecord(value);
+    if (!row || !Array.isArray(row.correspondence)) return [];
+    return row.correspondence.flatMap(value => {
+      const detail = asRecord(value);
+      if (!detail) return [];
+      return [{ ...(row.month ? { month: row.month } : {}), ...(row.entryDate ? { entryDate: row.entryDate } : {}), ...detail }];
+    });
+  });
+}
+
+function journalTotals(record: Record<string, unknown>) {
+  if (!Array.isArray(record.rows)) return [];
+  return record.rows.flatMap(value => {
+    const row = asRecord(value);
+    if (!row) return [];
+    const { correspondence, topDebit, topCredit, ...totals } = row;
+    return [flattenAccountingRow(totals)];
+  });
 }

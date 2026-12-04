@@ -62,7 +62,7 @@ describe('computeAccountBalance (BUG-09 / BUG-10)', () => {
   }
 
   it('defaults withSubAccounts to true when omitted', async () => {
-    const { db } = makeMockDb();
+    const { db, calls } = makeMockDb();
     const res = await computeAccountBalance(
       {
         companyKey: 148284864,
@@ -76,6 +76,10 @@ describe('computeAccountBalance (BUG-09 / BUG-10)', () => {
     assert.equal(res.withSubAccounts, true);
     assert.equal(res.subAccountCount, 2);
     assert.equal(res.totals.creditNcu, '621075.9078');
+    assert.equal(res.dateEnd, '2025-12-28');
+    const saldoCalls = calls.filter((sql) => /ac_accountexsaldo_bal/i.test(sql));
+    assert.equal(saldoCalls.length, 2);
+    for (const sql of saldoCalls) assert.match(sql, /DATE '2025-12-29'/);
   });
 
   it('summaryOnly omits rows array while keeping full subaccount totals', async () => {

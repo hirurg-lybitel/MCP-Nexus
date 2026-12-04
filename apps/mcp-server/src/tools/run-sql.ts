@@ -26,6 +26,9 @@ export function registerRunSqlTool(server: McpServer): void {
       title: 'Run read-only SQL',
       description:
         'Execute a read-only SQL query against the Firebird database. ' +
+        'Discover unfamiliar tables with search_tables and describe_table before querying. Use search_fields to find columns. ' +
+        'For catalog counts, count all matching records. Apply status, active/archive or date filters only if the question specifies them. ' +
+        'Send one statement without a trailing semicolon. ' +
         'Only SELECT / WITH are allowed. Prefer accounting tools (get_trial_balance) for trial balance and similar reports. ' +
         'Sensitive columns are redacted. Row count is limited by FIREBIRD_MAX_ROWS.',
       inputSchema,

@@ -1,6 +1,4 @@
 import { AgentToolName } from '@/lib/agent/tool-names';
-import { isFirebirdTool } from './firebird-tools';
-import { isAccountingTableTool } from './parse-accounting-table';
 
 /** Host tools with dedicated UI blocks — no duplicate "Using:" panel. */
 const HIDDEN_TOOL_CALL_PANEL = new Set<string>([
@@ -14,10 +12,7 @@ export function isSilentFirebirdToolUi(_toolName: string): boolean {
 }
 
 export function shouldShowToolCallPanel(toolName: string): boolean {
-  if (HIDDEN_TOOL_CALL_PANEL.has(toolName)) {
-    return false;
-  }
-  return true;
+  return !HIDDEN_TOOL_CALL_PANEL.has(toolName);
 }
 
 /** Whether a tool-panel message should appear in the chat list. */
@@ -25,18 +20,7 @@ export function isToolPanelVisible(
   toolName: string,
   developerMode: boolean
 ): boolean {
-  if (!shouldShowToolCallPanel(toolName)) {
-    return false;
-  }
-  // Firebird discovery tools keep a brief panel in normal mode.
-  if (isFirebirdTool(toolName)) {
-    return true;
-  }
-  // Accounting reports auto-render DataTableView; raw panels stay in developer mode.
-  if (isAccountingTableTool(toolName)) {
-    return developerMode;
-  }
-  return developerMode;
+  return developerMode && shouldShowToolCallPanel(toolName);
 }
 
 /** Collapsible "Using:" panels in chat (developer diagnostics). */

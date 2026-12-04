@@ -2,11 +2,56 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   AGENT_PRESENT_TABLE_TOOL,
+  FinalSqlResult,
   isSilentFirebirdToolUi,
   parseTableFromToolResult,
   shouldShowToolCallPanel,
 } from './parse-tool-table';
 import { isToolPanelVisible } from './tool-ui';
+
+describe('FinalSqlResult', () => {
+  const firstQuery = { sql: 'SELECT NAME FROM T1' };
+  const finalQuery = { sql: 'SELECT NAME, ITEM_COUNT FROM T2 WHERE ID = :id', params: { id: 2 } };
+  const queryRows = [{ NAME: '04. Group', ITEM_COUNT: 20 }, { NAME: '03. Group', ITEM_COUNT: 10 }];
+  const result = JSON.stringify({ rows: queryRows, rowCount: 2, truncated: true });
+
+  it('displays the final SQL rows, columns and query details in their original order', () => {
+    const turn = new FinalSqlResult();
+    turn.capture(firstQuery, JSON.stringify({ rows: [{ NAME: 'Intermediate' }] }));
+    turn.capture(finalQuery, result);
+    const table = turn.table('Query result');
+    assert.deepEqual(table?.rows, queryRows);
+    assert.deepEqual(table?.columns.map(({ key }) => key), ['NAME', 'ITEM_COUNT']);
+    assert.equal(table?.sql, finalQuery.sql);
+    assert.deepEqual(table?.params, finalQuery.params);
+    assert.equal(table?.meta?.truncated, true);
+    assert.equal(table?.meta?.rowCount, 2);
+    assert.equal(new FinalSqlResult().table('Query result'), null);
+  });
+
+  it('keeps an empty final result and clears the table on a later SQL error', () => {
+    const turn = new FinalSqlResult();
+    turn.capture(finalQuery, result);
+    turn.capture(firstQuery, JSON.stringify({ rows: [], rowCount: 0 }));
+    assert.deepEqual(turn.table('Result')?.rows, []);
+    assert.equal(turn.table('Result')?.meta?.rowCount, 0);
+    turn.capture(finalQuery, JSON.stringify({ error: 'Query failed', code: 'QUERY_ERROR' }));
+    assert.equal(turn.table('Result'), null);
+  });
+
+  it('applies matching presentation metadata to the original rows without a database call', () => {
+    const turn = new FinalSqlResult();
+    assert.equal(turn.present({ rows: queryRows }), undefined);
+    assert.equal(turn.present(finalQuery)?.code, 'PRESENT_SQL_RESULT_MISMATCH');
+    turn.capture(finalQuery, result);
+    assert.equal(turn.present({ ...finalQuery, params: { id: 3 } })?.code, 'PRESENT_SQL_RESULT_MISMATCH');
+    assert.equal(turn.present({ ...finalQuery, title: 'Counts', columnLabels: { ITEM_COUNT: 'Count' }, rows: [] })?.rowCount, 2);
+    const table = turn.table('Result');
+    assert.equal(table?.title, 'Counts');
+    assert.equal(table?.columns[1]?.label, 'Count');
+    assert.deepEqual(table?.rows, queryRows);
+  });
+});
 
 describe('parseTableFromToolResult', () => {
   it('parses present_query_result rows with columnLabels', () => {
@@ -178,8 +223,9 @@ describe('shouldShowToolCallPanel', () => {
 });
 
 describe('isToolPanelVisible', () => {
-  it('shows Firebird tools always', () => {
-    assert.equal(isToolPanelVisible('execute_sql', false), true);
+  it('shows accounting call details only in developer mode', () => {
+    assert.equal(isToolPanelVisible('get_trial_balance', false), false);
+    assert.equal(isToolPanelVisible('get_trial_balance', true), true);
   });
 
   it('requires developer mode for other tools', () => {

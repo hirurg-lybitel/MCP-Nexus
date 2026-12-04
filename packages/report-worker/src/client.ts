@@ -114,7 +114,10 @@ export class ReportWorkerClient {
     configName?: string;
     reportClass?: string;
   }): Promise<unknown> {
-    return this.pool.request('/mcp/run_report_config', {
+    const path = process.env.GEDEMIN_RUN_REPORT_CONFIG_V2 === '1'
+      ? '/mcp/run_report_config_v2'
+      : '/mcp/run_report_config';
+    return this.pool.request(path, {
       configId: String(params.configId),
       ...(params.companyKey != null
         ? { companyKey: String(params.companyKey) }

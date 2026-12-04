@@ -113,6 +113,9 @@ describe('mcp-server protocol smoke', () => {
 
       const names = await listTools();
       assert.deepEqual(names, [
+        'compare_analytics_turnovers',
+        'compare_cash_coverage',
+        'describe_table',
         'find_account',
         'find_analytics_value',
         'find_counterparty',
@@ -129,11 +132,56 @@ describe('mcp-server protocol smoke', () => {
         'get_journal_order',
         'get_trial_balance',
         'list_report_configs',
+        'list_tables',
         'run_report_config',
         'run_sql',
+        'search_fields',
+        'search_tables',
+        'summarize_balances',
       ]);
     });
   }
+
+  it('lists and renders the web chat slash commands', async () => {
+    await initialize('2025-03-26');
+    assert.ok(fetchHandler);
+    async function promptRequest(method: string, params = {}) {
+      const res = await fetchHandler!(new Request('http://127.0.0.1/mcp', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 2, method, params }),
+      }));
+      assert.equal(res.status, 200);
+      return readJsonRpc(res);
+    }
+
+    const listed = await promptRequest('prompts/list');
+    const prompts = (listed.result as { prompts: Array<{
+      name: string;
+      arguments?: Array<{ name: string; required?: boolean }>;
+    }> }).prompts;
+    assert.deepEqual(prompts.map((prompt) => prompt.name).sort(), ['query_table_rows', 'query_table_rows_prompt']);
+    const argumentsForTable = prompts.find((prompt) => prompt.name === 'query_table_rows')?.arguments;
+    assert.equal(argumentsForTable?.find((arg) => arg.name === 'tableName')?.required, true);
+
+    const sample = await promptRequest('prompts/get', {
+      name: 'query_table_rows_prompt', arguments: { locale: 'ru' },
+    });
+    assert.match(JSON.stringify(sample.result), /Покажи топ 7 групп товаров/);
+
+    const table = await promptRequest('prompts/get', {
+      name: 'query_table_rows', arguments: { tableName: 'gd_contact', limit: '100', locale: 'ru' },
+    });
+    assert.match(JSON.stringify(table.result), /до 50 строк из таблицы Firebird GD_CONTACT/);
+
+    const invalid = await promptRequest('prompts/get', {
+      name: 'query_table_rows', arguments: { tableName: 'GD CONTACT' },
+    });
+    assert.ok(invalid.error ?? (invalid.result as { isError?: boolean } | undefined)?.isError);
+  });
 
   it('tools/call get_trial_balance returns structured totals for the connected database', async () => {
     await initialize('2025-03-26');
@@ -225,7 +273,8 @@ ORDER BY companykey`,
     assert.equal(typeof sc!.accountKey, 'number');
     assert.ok(
       sc!.source === 'tgdv_acct_circulation_list' ||
-        sc!.source === 'ac_circulationlist_bal',
+        sc!.source === 'ac_circulationlist_bal' ||
+        sc!.source === 'ac_circulationlist_sql',
       `unexpected source ${sc!.source}`
     );
     assert.equal(typeof sc!.rowCount, 'number');
