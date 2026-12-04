@@ -701,7 +701,7 @@ export default function GPTAssistant({ active }: { active: boolean }) {
           {welcome && <>
             <section className="welcome-hero">
               <div><h2>{t('workspace.welcome')}</h2>{!showSetup && <p>{t('workspace.intro')}</p>}</div>
-              <AnalysisGraphic animated />
+              <AnalysisGraphic />
             </section>
             {setupNotice}
             {storageFailed && <p role="status" className="text-sm text-amber-200">{t('chat.storageWarning')}</p>}

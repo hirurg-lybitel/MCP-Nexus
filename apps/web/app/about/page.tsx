@@ -16,7 +16,7 @@ export default function AboutPage() {
             <p className="page-intro">{t('workspace.aboutIntro')}</p>
             <Link href="/chat" className="nx-primary action-link">{t('about.goToChat')}<ArrowRight size={17} aria-hidden /></Link>
           </div>
-          <AnalysisGraphic />
+          <AnalysisGraphic repeatDelayMs={8000} />
         </section>
         <section className="about-section">
           <h2>{t('about.projectTitle')}</h2>

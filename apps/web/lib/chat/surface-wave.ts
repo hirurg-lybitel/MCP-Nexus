@@ -3,7 +3,7 @@ const divisions = 26;
 const stride = 2 * divisions + 1;
 const duration = 4600;
 
-export function surfaceHeight(x: number, y: number) {
+function surfaceHeight(x: number, y: number) {
   const peak = Math.exp(-3.4 * ((x - 0.1) ** 2 + (y + 0.22) ** 2));
   const shoulder = Math.exp(-5 * ((x + 0.65) ** 2 + (y - 0.3) ** 2));
   return peak * 74 + shoulder * 21;
@@ -27,7 +27,7 @@ const grid = Array.from({ length: stride * stride }, (_, index) => {
   };
 });
 
-export function mountSurfaceWave(canvas: HTMLCanvasElement) {
+export function mountSurfaceWave(canvas: HTMLCanvasElement, repeatDelayMs?: number) {
   const context = canvas.getContext('2d');
   if (!context) return;
   const ctx: CanvasRenderingContext2D = context;
@@ -37,6 +37,7 @@ export function mountSurfaceWave(canvas: HTMLCanvasElement) {
   let elapsed = 0;
   let previousTime: number | undefined;
   let request = 0;
+  let repeatTimer = 0;
   let visible = false;
 
   function edgeTo(from: number, to: number) {
@@ -119,17 +120,26 @@ export function mountSurfaceWave(canvas: HTMLCanvasElement) {
     if (previousTime !== undefined) elapsed = Math.min(duration, elapsed + now - previousTime);
     previousTime = now;
     draw();
-    request = elapsed < duration ? requestAnimationFrame(tick) : 0;
+    if (elapsed < duration) {
+      request = requestAnimationFrame(tick);
+    } else {
+      sync();
+    }
   }
   function sync() {
     cancelAnimationFrame(request);
+    window.clearTimeout(repeatTimer);
     previousTime = undefined;
     request = 0;
     if (reduced.matches) {
       elapsed = duration;
       draw();
-    } else if (visible && !document.hidden && elapsed < duration) {
-      request = requestAnimationFrame(tick);
+    } else if (visible && !document.hidden) {
+      if (elapsed < duration) {
+        request = requestAnimationFrame(tick);
+      } else if (repeatDelayMs !== undefined) {
+        repeatTimer = window.setTimeout(replay, repeatDelayMs);
+      }
     }
   }
   function replay() {
@@ -151,18 +161,16 @@ export function mountSurfaceWave(canvas: HTMLCanvasElement) {
   resize();
   size.observe(canvas);
   visibility.observe(canvas);
-  canvas.addEventListener('pointerenter', onHover);
+  if (repeatDelayMs === undefined) canvas.addEventListener('pointerenter', onHover);
   reduced.addEventListener('change', replay);
   document.addEventListener('visibilitychange', sync);
-  return {
-    replay,
-    dispose() {
-      cancelAnimationFrame(request);
-      size.disconnect();
-      visibility.disconnect();
-      canvas.removeEventListener('pointerenter', onHover);
-      reduced.removeEventListener('change', replay);
-      document.removeEventListener('visibilitychange', sync);
-    },
+  return () => {
+    cancelAnimationFrame(request);
+    window.clearTimeout(repeatTimer);
+    size.disconnect();
+    visibility.disconnect();
+    canvas.removeEventListener('pointerenter', onHover);
+    reduced.removeEventListener('change', replay);
+    document.removeEventListener('visibilitychange', sync);
   };
 }
