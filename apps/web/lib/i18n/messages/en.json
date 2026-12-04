@@ -171,9 +171,15 @@
     }
   },
   "plan": {
-    "todos": "To-dos",
-    "todo": "To-Do",
-    "step": "Step"
+    "title": "Action plan",
+    "progress": "{{completed}} of {{total}} completed",
+    "step": "Step",
+    "status": {
+      "pending": "Pending.",
+      "running": "In progress.",
+      "completed": "Completed.",
+      "error": "Failed."
+    }
   },
   "promptModal": {
     "title": "Enter arguments for /{{name}}",

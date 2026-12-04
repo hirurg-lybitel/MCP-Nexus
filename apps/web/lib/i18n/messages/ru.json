@@ -171,9 +171,15 @@
     }
   },
   "plan": {
-    "todos": "Задачи",
-    "todo": "Задачи",
-    "step": "Шаг"
+    "title": "План действий",
+    "progress": "Выполнено {{completed}} из {{total}}",
+    "step": "Шаг",
+    "status": {
+      "pending": "Ожидает.",
+      "running": "Выполняется.",
+      "completed": "Выполнен.",
+      "error": "Ошибка."
+    }
   },
   "promptModal": {
     "title": "Введите аргументы для /{{name}}",

@@ -36,6 +36,14 @@ button {
   cursor: pointer;
 }
 
+.chat-plan-card {
+  --chat-plan-edge: var(--chat-edge, rgb(166 188 222 / 18%));
+  border: 1px solid var(--chat-plan-edge);
+  background: linear-gradient(145deg, #1c283c, #141d2e 64%);
+  box-shadow: var(--chat-highlight, inset 0 1px 0 rgb(224 236 255 / 5%)), 0 12px 32px -18px #000b;
+}
+.chat-plan-toggle:focus-visible { outline: 2px solid #93bcff; outline-offset: -3px; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation: none !important;

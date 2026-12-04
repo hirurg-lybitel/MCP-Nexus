@@ -1,114 +1,81 @@
 'use client';
 
-import { useState } from 'react';
-import type { QueryPlanData, QueryPlanStep } from '@/types';
-import {
-  ChevronDown,
-  Circle,
-  CircleCheck,
-  ListTodo,
-  Loader2,
-} from 'lucide-react';
+import { useId, useState } from 'react';
+import { ChevronDown, Circle, CircleAlert, CircleCheck, ListTodo, Loader2 } from 'lucide-react';
+import type { ExecutionStep } from '@/types';
+import { toolLabel } from '@/lib/chat/tool-presentation';
 import { useTranslations } from '@/lib/i18n/use-translations';
-import { toolPresentation } from '@/lib/chat/tool-presentation';
 
-interface QueryPlanViewProps {
-  data: QueryPlanData;
+interface PlanStep {
+  id?: string;
+  label: string;
+  tool?: string;
+  status?: ExecutionStep['status'];
 }
 
-function PlanStepIcon({ status }: { status: QueryPlanStep['status'] }) {
-  if (status === 'running') {
-    return (
-      <Loader2 className="w-3.5 h-3.5 shrink-0 text-gray-300 animate-spin mt-0.5" />
-    );
-  }
-  if (status === 'completed') {
-    return (
-      <CircleCheck
-        className="w-3.5 h-3.5 shrink-0 text-gray-500 mt-0.5"
-        strokeWidth={1.75}
-      />
-    );
-  }
-  return (
-    <Circle
-      className="w-3.5 h-3.5 shrink-0 text-gray-600 mt-0.5"
-      strokeWidth={1.75}
-    />
-  );
-}
+const stepPresentation = {
+  pending: { icon: Circle, color: 'text-slate-400' },
+  running: { icon: Loader2, color: 'text-blue-300 motion-safe:animate-spin' },
+  completed: { icon: CircleCheck, color: 'text-slate-300' },
+  error: { icon: CircleAlert, color: 'text-rose-300' },
+};
 
-export default function QueryPlanView({ data }: QueryPlanViewProps) {
-  const steps = data.discoverySteps;
+export default function QueryPlanView({ steps }: { steps: readonly PlanStep[] }) {
   const [expanded, setExpanded] = useState(true);
+  const listId = useId();
   const { t } = useTranslations();
-
-  const stepLabel = (step: QueryPlanStep): string => {
-    const text = step.description?.trim();
-    if (text) {
-      return text;
-    }
-    const tool = step.tool?.replace(/^functions\./i, '');
-    return tool ? toolPresentation(tool, t).label : t('plan.step');
-  };
 
   if (steps.length === 0) {
     return null;
   }
 
+  const completed = steps.filter((step) => step.status === 'completed').length;
+
   return (
-    <div className="min-w-0 w-full">
+    <div className="chat-plan-card w-full min-w-0 overflow-hidden rounded-xl">
       <button
         type="button"
-        onClick={() => setExpanded((v) => !v)}
-        className="flex w-full items-center gap-2 text-left cursor-pointer hover:opacity-90"
+        onClick={() => setExpanded((value) => !value)}
         aria-expanded={expanded}
+        aria-controls={listId}
+        className="chat-plan-toggle flex min-h-11 w-full items-center gap-2 rounded-xl px-3 py-2 text-left hover:bg-white/5 sm:px-4"
       >
-        <ListTodo className="w-4 h-4 shrink-0 text-yellow-400" />
-        <span className="text-xs font-semibold text-yellow-400 flex-1 min-w-0">
-          {t('plan.todos')}
+        <ListTodo aria-hidden="true" size={16} className="shrink-0 text-slate-300" />
+        <span className="min-w-0 flex-1 text-sm font-semibold text-slate-100 [overflow-wrap:anywhere]">
+          {t('plan.title')}
         </span>
-        <span className="text-xs tabular-nums text-yellow-400/70 shrink-0">
-          {steps.length}
+        <span className="max-w-1/2 text-right text-xs tabular-nums text-slate-300">
+          {t('plan.progress', { completed, total: steps.length })}
         </span>
         <ChevronDown
-          className={`w-4 h-4 shrink-0 text-yellow-400/80 transition-transform ${
-            expanded ? 'rotate-180' : ''
-          }`}
+          aria-hidden="true"
+          size={16}
+          className={`shrink-0 text-slate-400 motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out ${expanded ? 'rotate-180' : ''}`}
         />
       </button>
 
-      {expanded && (
-        <div className="mt-2 rounded-md border border-gray-600/80 bg-gray-900/70 px-2.5 py-2 min-w-0">
-          <ul className="space-y-1.5">
-            {steps.map((step, i) => {
-              const status = step.status ?? 'pending';
-              const done = status === 'completed';
-              const active = status === 'running';
+      <ul id={listId} hidden={!expanded} className="space-y-0.5 border-t border-(--chat-plan-edge) px-2 py-2 sm:px-3">
+        {steps.map((step, index) => {
+          const status = step.status ?? 'pending';
+          const { icon: Icon, color } = stepPresentation[status];
+          const active = status === 'running';
+          const tool = step.tool?.replace(/^functions\./i, '');
+          const label = step.label?.trim() || (tool ? toolLabel(tool, t) : t('plan.step'));
 
-              return (
-                <li
-                  key={`${step.tool ?? 'step'}-${i}`}
-                  className="flex items-start gap-2 min-w-0"
-                >
-                  <PlanStepIcon status={status} />
-                  <span
-                    className={`text-xs leading-relaxed min-w-0 ${
-                      done
-                        ? 'line-through text-gray-500'
-                        : active
-                          ? 'text-gray-200'
-                          : 'text-gray-400'
-                    }`}
-                  >
-                    {stepLabel(step)}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      )}
+          return (
+            <li
+              key={step.id ?? index}
+              className={`flex min-w-0 items-start gap-2.5 rounded-lg px-2 py-1.5 text-sm leading-5 ${active ? 'bg-blue-400/10 text-slate-100' : 'text-slate-300'}`}
+            >
+              <Icon aria-hidden="true" size={16} strokeWidth={1.75} className={`mt-0.5 shrink-0 ${color}`} />
+              <span className="min-w-0 [overflow-wrap:anywhere]">
+                <span className="sr-only">{t(`plan.status.${status}`)}{' '}</span>
+                {label}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
     </div>
   );
 }

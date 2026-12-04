@@ -70,3 +70,7 @@ export function toolPresentation(name: string, t: (key: string) => string, serve
   const label = serverTitle?.trim() || words.charAt(0).toUpperCase() + words.slice(1) || name;
   return { Icon: Wrench, label };
 }
+
+export function toolLabel(name: string, t: (key: string) => string) {
+  return toolPresentation(name, t).label;
+}

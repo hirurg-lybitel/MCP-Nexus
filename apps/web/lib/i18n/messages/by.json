@@ -171,9 +171,15 @@
     }
   },
   "plan": {
-    "todos": "Задачы",
-    "todo": "Задачы",
-    "step": "Крок"
+    "title": "План дзеянняў",
+    "progress": "Выканана {{completed}} з {{total}}",
+    "step": "Крок",
+    "status": {
+      "pending": "Чакае.",
+      "running": "Выконваецца.",
+      "completed": "Выкананы.",
+      "error": "Памылка."
+    }
   },
   "promptModal": {
     "title": "Увядзіце аргументы для /{{name}}",

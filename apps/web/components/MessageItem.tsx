@@ -1,8 +1,7 @@
 'use client';
 
 import { TODO_MESSAGE_ID } from "@/constants";
-import { ExecutionStep, Message } from "@/types";
-import { ListTodo, Loader, Square, SquareCheckBig } from "lucide-react";
+import type { ExecutionStep, Message } from "@/types";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import DataTableView from "./DataTableView";
@@ -27,6 +26,32 @@ interface MessageItemProps {
   onSuggestFollowUp?: (text: string) => void;
   onRetry?: () => void;
   retryDisabled: boolean;
+}
+
+function readLegacyPlanSteps(content: string): ExecutionStep[] {
+  try {
+    const steps: unknown = JSON.parse(content)?.steps;
+    if (!Array.isArray(steps)) {
+      return [];
+    }
+
+    return steps.flatMap<ExecutionStep>((step, index) => {
+      const { id, label, status }: Partial<ExecutionStep> = step ?? {};
+      if (typeof label !== 'string') {
+        return [];
+      }
+
+      return [{
+        id: typeof id === 'string' ? id : String(index),
+        label,
+        status: status === 'completed' || status === 'running' || status === 'error'
+          ? status
+          : 'pending',
+      }];
+    });
+  } catch {
+    return [];
+  }
 }
 
 export default function MessageItem({
@@ -55,6 +80,7 @@ export default function MessageItem({
   };
 
   const isToolPanel = Boolean(message.toolName);
+  const isLegacyPlan = message.id === TODO_MESSAGE_ID;
   const markdownContent =
     stripTables && message.content.trim()
       ? stripMarkdownTables(message.content, locale)
@@ -62,7 +88,7 @@ export default function MessageItem({
   const hasBody =
     Boolean(message.tableData) ||
     Boolean(message.planData) ||
-    message.id === TODO_MESSAGE_ID ||
+    isLegacyPlan ||
     message.content.trim().length > 0 ||
     isToolPanel;
 
@@ -80,7 +106,7 @@ export default function MessageItem({
       )}
 
       <div
-        className={`min-w-0 break-words ${message.tableData || message.planData || isToolPanel ? "max-w-full flex-1" : "max-w-2xl"} ${
+        className={`min-w-0 break-words ${message.tableData || message.planData || isLegacyPlan || isToolPanel ? "max-w-full flex-1" : "max-w-2xl"} ${
           isUser
             ? "rounded-2xl rounded-br-md border border-slate-600/50 bg-slate-800 px-4 py-2.5 text-slate-100"
             : message.tableData
@@ -98,56 +124,29 @@ export default function MessageItem({
             onSuggestFollowUp={onSuggestFollowUp}
           />
         ) : message.planData ? (
-          <QueryPlanView data={message.planData} />
+          <QueryPlanView steps={message.planData.discoverySteps.map((step) => ({
+            label: step.description,
+            tool: step.tool,
+            status: step.status,
+          }))} />
         ) : message.tableData ? (
           detectResultViewMode(message.tableData) === 'scalar' ? (
             <ScalarResultView data={message.tableData} />
           ) : (
             <DataTableView data={message.tableData} messageId={message.id} />
           )
-        ) : message.id === TODO_MESSAGE_ID
-          ? ((() => {
-            let steps: ExecutionStep[] | undefined;
-            try {
-              steps = JSON.parse(message.content)?.steps;
-            } catch (err) {
-              console.error(`Failed to parse message content: ${err}`);
-            }
-
-            return (
-              <div className="rounded-lg my-2 space-y-2">
-                <div className="flex items-center gap-2">
-                  <ListTodo className="w-4 h-4 text-yellow-400" />
-                  <h4 className="text-sm font-medium text-yellow-400">{t('plan.todo')}</h4>
-                  <span className="text-xs opacity-60">{steps?.length}</span>
-                </div>
-                {steps?.map((step: ExecutionStep) => (
-                  <div key={step.id} className="flex items-center gap-2 text-sm">
-                    {step.status === 'running' && <Loader className="w-4 h-4 animate-spin" />}
-                    {step.status === 'completed' && <SquareCheckBig className="w-4 h-4" />}
-                    {step.status === 'pending' && <Square className="w-4 h-4" />}
-                    <span className={step.status === 'completed' ? 'line-through text-slate-400' : ''}>
-                      {step.label}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            );
-          })()
-            
-          )
-          : hasBody ? (
-            <div className="prose prose-invert prose-sm max-w-none">
-              <ReactMarkdown
-                remarkPlugins={[remarkGfm]}
-                components={chatMarkdownComponents}
-              >
-                {markdownContent}
-              </ReactMarkdown>
-            </div>
-          ) : null}
-
-        
+        ) : isLegacyPlan ? (
+          <QueryPlanView steps={readLegacyPlanSteps(message.content)} />
+        ) : hasBody ? (
+          <div className="prose prose-invert prose-sm max-w-none">
+            <ReactMarkdown
+              remarkPlugins={[remarkGfm]}
+              components={chatMarkdownComponents}
+            >
+              {markdownContent}
+            </ReactMarkdown>
+          </div>
+        ) : null}
 
         {statusKey && (
           <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg bg-gray-950/85 px-3 py-2 text-sm text-gray-100">
