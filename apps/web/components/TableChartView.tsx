@@ -53,7 +53,7 @@ export default function TableChartView({ spec, columns, rows }: TableChartViewPr
                   style={{ left: `${zero}%` }}
                 />
                 <span
-                  className={`absolute inset-y-1 rounded-sm ${value != null && value < 0 ? 'bg-amber-400/85' : 'bg-teal-400/85'}`}
+                  className={`chart-bar absolute inset-y-1 rounded-sm ${value != null && value < 0 ? 'origin-right bg-amber-400/85' : 'origin-left bg-teal-400/85'}`}
                   style={{ left: `${bar.x}%`, width: `${bar.width}%` }}
                 />
               </span>

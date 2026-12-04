@@ -1,8 +1,9 @@
 'use client';
 
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowDown, Loader } from 'lucide-react';
+import { ArrowDown } from 'lucide-react';
 import MessageItem from './MessageItem';
+import ThinkingIndicator from './ThinkingIndicator';
 import { CHAT_CONTENT_MAX_WIDTH } from '@/constants';
 import type { Message } from '@/types';
 import { shouldStripTablesAfterPresentation } from '@/lib/chat/strip-markdown-tables';
@@ -24,6 +25,8 @@ export default function MessageList({
   active, ready, messages, pendingMessage, children, onRetry, onSuggestFollowUp,
 }: MessageListProps) {
   const viewport = useRef<HTMLDivElement>(null);
+  const lastMessageId = useRef<string | null | undefined>(undefined);
+  const latestId = messages.at(-1)?.id;
   const followsBottom = useRef(true);
   const [unread, setUnread] = useState(false);
   const developerMode = useDeveloperModeStore((state) => state.developerMode);
@@ -32,6 +35,15 @@ export default function MessageList({
   const visibleMessages = useMemo(() => messages.filter((message) =>
     !isToolCallPanelMessage(message) || isToolPanelVisible(message.toolName!, developerMode)
   ), [developerMode, messages]);
+
+  useLayoutEffect(() => {
+    const previous = lastMessageId.current;
+    lastMessageId.current = active && ready ? latestId ?? null : undefined;
+    if (!active || !ready || previous === undefined || !latestId || latestId === previous) return;
+    const element = viewport.current?.querySelector(`[data-message-id="${CSS.escape(latestId)}"]`);
+    element?.classList.add('chat-message-enter');
+    return () => element?.classList.remove('chat-message-enter');
+  }, [active, ready, latestId]);
 
   useLayoutEffect(() => {
     const element = viewport.current;
@@ -102,12 +114,7 @@ export default function MessageList({
           ))}
 
           <div role="status" aria-atomic="true">
-            {pendingMessage && (
-              <div className="flex items-center gap-2 rounded-lg py-2 text-sm text-gray-300">
-                <Loader className="size-4 shrink-0 animate-spin text-blue-400" aria-hidden />
-                {t('chat.thinking')}
-              </div>
-            )}
+            {pendingMessage && <ThinkingIndicator key={pendingMessage.id} />}
           </div>
         </div>
       </div>

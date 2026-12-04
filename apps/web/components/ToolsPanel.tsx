@@ -1,10 +1,10 @@
 'use client';
 
-import { ChevronDown, PanelsTopLeft, X } from 'lucide-react';
+import { ChevronRight, PanelLeftClose, PanelsTopLeft, X } from 'lucide-react';
 import { useState } from 'react';
 import ToolViewer from './ToolViewer';
 import Modal from './basic/Modal';
-import { toolPresentation } from '@/lib/chat/tool-presentation';
+import { toolLabel } from '@/lib/chat/tool-presentation';
 import { useTranslations } from '@/lib/i18n/use-translations';
 import type { Tool } from '@/types';
 
@@ -20,29 +20,28 @@ export default function ToolsPanel({ tools, active, mobileOpen, onCloseMobile }:
   const [selectedTool, setSelectedTool] = useState<Tool | null>(null);
   const { t } = useTranslations();
 
-  function renderTools(showLabels: boolean) {
+  function renderTools() {
     return (
-      <div className="flex-1 space-y-1 overflow-y-auto p-2">
+      <div className="tool-list min-h-0 flex-1 overflow-y-auto overscroll-contain px-2.5 py-3">
         {tools.map((tool) => {
-          const { Icon, label } = toolPresentation(tool.name, t, tool.title);
+          const label = toolLabel(tool.name, t, tool.title);
           return (
             <button
               key={tool.name}
               type="button"
               onClick={() => setSelectedTool(tool)}
               aria-label={label}
-              title={showLabels ? undefined : label}
-              className={'group flex min-h-11 w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left text-slate-200 hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-blue-400 ' +
-                (showLabels ? '' : 'justify-center')}
+              aria-haspopup="dialog"
+              className="tool-row flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left"
             >
-              <Icon className="size-[18px] shrink-0 text-slate-400 group-hover:text-blue-300" strokeWidth={1.75} aria-hidden />
-              {showLabels && (
-                <span className="min-w-0 break-words text-sm font-medium leading-snug">{label}</span>
-              )}
+              <span className="tool-mark relative" aria-hidden>
+                <ChevronRight className="tool-row-arrow absolute size-3.5" />
+              </span>
+              <span className="min-w-0 flex-1 break-words text-sm font-medium leading-snug">{label}</span>
             </button>
           );
         })}
-        {showLabels && tools.length === 0 && (
+        {tools.length === 0 && (
           <p className="py-8 text-center text-sm text-gray-400">{t('tools.noTools')}</p>
         )}
       </div>
@@ -53,22 +52,25 @@ export default function ToolsPanel({ tools, active, mobileOpen, onCloseMobile }:
     <>
       <aside
         aria-label={t('tools.title')}
-        className={'hidden h-full shrink-0 flex-col overflow-hidden border-r border-gray-800 bg-gray-900 transition-[width] duration-300 sm:flex ' +
-          (expanded ? 'w-72' : 'w-16')}
+        className={'tool-rail hidden h-full shrink-0 flex-col overflow-hidden sm:flex ' +
+          (expanded ? 'tool-surface w-72' : 'w-14')}
       >
         <button
           type="button"
-          className="flex min-h-12 w-full items-center justify-center gap-2 border-b border-gray-800 px-2 text-sm font-semibold text-gray-200 hover:bg-gray-800"
+          className={'tool-toggle flex min-h-14 shrink-0 items-center gap-3 text-sm font-semibold text-slate-100 ' +
+            (expanded ? 'w-72 border-b border-slate-400/15 px-5' : 'justify-center')}
           onClick={() => setExpanded(!expanded)}
           aria-expanded={expanded}
           aria-label={t('tools.title')}
           title={t('tools.title')}
         >
-          <PanelsTopLeft className="size-4 shrink-0 text-slate-300" aria-hidden />
-          {expanded && t('tools.title')}
-          <ChevronDown className={'size-3 shrink-0 transition-transform ' + (expanded ? '' : '-rotate-90')} aria-hidden />
+          <span className="tool-emblem"><PanelsTopLeft className="size-4" aria-hidden /></span>
+          {expanded && <>
+            <span>{t('tools.title')}</span>
+            <PanelLeftClose className="ms-auto size-4 text-slate-400" aria-hidden />
+          </>}
         </button>
-        {renderTools(expanded)}
+        {expanded && renderTools()}
       </aside>
 
       <Modal
@@ -78,16 +80,17 @@ export default function ToolsPanel({ tools, active, mobileOpen, onCloseMobile }:
           onCloseMobile();
         }}
         label={t('tools.title')}
-        className="fixed inset-y-0 left-0 right-auto m-0 h-dvh max-h-dvh w-80 max-w-[90vw] bg-gray-900"
+        className="tool-drawer tool-surface fixed inset-y-0 left-0 right-auto m-0 h-dvh max-h-dvh w-80 max-w-[90vw]"
       >
         <div className="flex h-full flex-col">
-          <div className="flex shrink-0 items-center justify-between border-b border-gray-700 px-4 py-2">
-            <h2 className="font-semibold">{t('tools.title')}</h2>
+          <div className="flex min-h-14 shrink-0 items-center gap-3 border-b border-slate-400/15 px-5 py-2">
+            <span className="tool-emblem"><PanelsTopLeft className="size-4" aria-hidden /></span>
+            <h2 className="flex-1 text-sm font-semibold">{t('tools.title')}</h2>
             <button type="button" onClick={onCloseMobile} aria-label={t('tools.close')} className="grid size-10 place-items-center rounded-lg hover:bg-gray-800">
               <X className="size-5" aria-hidden />
             </button>
           </div>
-          {renderTools(true)}
+          {renderTools()}
         </div>
       </Modal>
 

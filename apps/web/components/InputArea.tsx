@@ -40,7 +40,7 @@ export default function InputArea({
         if (!disabled && !loading) onSendMessage();
       }}
     >
-      <div className="flex items-end gap-1.5 rounded-xl border border-gray-700 bg-gray-800 p-1.5 focus-within:border-blue-400 sm:gap-2">
+      <div className="chat-composer flex items-end gap-1.5 rounded-2xl p-1.5 sm:gap-2">
         <textarea
           ref={inputRef}
           value={input}
@@ -86,7 +86,7 @@ export default function InputArea({
             disabled={disabled || !input.trim()}
             aria-label={t('chat.send')}
             title={t('chat.send')}
-            className="grid size-10 shrink-0 place-items-center p-0!"
+            className="chat-send grid size-10 shrink-0 place-items-center p-0!"
           >
             <Send className="size-4" aria-hidden />
           </Button>

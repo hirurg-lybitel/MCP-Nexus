@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { toolPresentation } from '@/lib/chat/tool-presentation';
+import { toolLabel } from '@/lib/chat/tool-presentation';
 import { useTranslations } from '@/lib/i18n/use-translations';
 import RawToolTranscript from './RawToolTranscript';
 
@@ -36,7 +36,7 @@ export default function CollapsibleToolPanel({
 }: CollapsibleToolPanelProps) {
   const [expanded, setExpanded] = useState(defaultExpanded);
   const { t } = useTranslations();
-  const { Icon, label } = toolPresentation(toolName, t);
+  const label = toolLabel(toolName, t);
   const hasStructuredDetails = expandable && Boolean(children);
   const hasRawTranscript =
     developerMode &&
@@ -54,7 +54,7 @@ export default function CollapsibleToolPanel({
         }`}
         aria-expanded={hasDetails ? expanded : undefined}
       >
-        <Icon className="mt-0.5 size-4 shrink-0 text-slate-400" aria-hidden />
+        <span className="tool-mark mt-0.5" aria-hidden />
         <span className="flex-1 min-w-0 space-y-0.5">
           <span className="block truncate text-sm font-medium text-slate-200">
             {label}

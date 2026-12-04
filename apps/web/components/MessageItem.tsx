@@ -110,7 +110,7 @@ export default function MessageItem({
           isUser
             ? "rounded-2xl rounded-br-md border border-slate-600/50 bg-slate-800 px-4 py-2.5 text-slate-100"
             : message.tableData
-              ? "rounded-2xl border border-slate-700/75 bg-slate-900 p-4 text-slate-100 shadow-sm sm:p-6"
+              ? "chat-surface rounded-2xl p-4 text-slate-100 sm:p-6"
               : "py-1 text-slate-200"
         }`}
       >

@@ -15,7 +15,7 @@ export default function ChatWorkspace() {
   if (!active && !visited) return null;
 
   return (
-    <div hidden={!active} className="h-[calc(100dvh-4rem)] min-w-0 overflow-hidden">
+    <div hidden={!active} className="chat-workspace h-[calc(100dvh-4rem)] min-w-0 overflow-hidden">
       <GPTAssistant active={active} />
     </div>
   );

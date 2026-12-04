@@ -314,16 +314,12 @@ export default function DataTableView({
         <TableQueryChip sql={sql} params={params} />
 
         {showChartTab && (
-          <div className="inline-flex gap-1 rounded-lg bg-slate-950/65 p-1">
+          <div className="chart-switch relative inline-grid grid-cols-2 rounded-lg p-1" data-view={viewMode}>
             <button
               type="button"
               onClick={() => setViewMode('table')}
               aria-pressed={viewMode === 'table'}
-              className={`inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
-                viewMode === 'table'
-                  ? 'bg-gray-700 text-gray-100'
-                  : 'text-gray-400 hover:text-gray-200'
-              }`}
+              className="relative inline-flex items-center justify-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium"
             >
               <Table2 className="size-4" aria-hidden />
               {t('table.viewTable')}
@@ -332,11 +328,7 @@ export default function DataTableView({
               type="button"
               onClick={() => setViewMode('chart')}
               aria-pressed={viewMode === 'chart'}
-              className={`inline-flex items-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
-                viewMode === 'chart'
-                  ? 'bg-gray-700 text-gray-100'
-                  : 'text-gray-400 hover:text-gray-200'
-              }`}
+              className="relative inline-flex items-center justify-center gap-2 rounded-md px-3 py-1.5 text-sm font-medium"
             >
               <ChartBar className="size-4" aria-hidden />
               {t('table.viewChart')}
