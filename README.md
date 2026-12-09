@@ -3,12 +3,39 @@
 > Read-only MCP server and chat for Gedemin accounting databases on Firebird 5.
 
 [![Next.js](https://img.shields.io/badge/Next.js-16-black)](https://nextjs.org/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.3-blue)](https://www.typescriptlang.org/)
 [![Database](https://img.shields.io/badge/Gedemin-Firebird_5-green)](#supported-database)
 
 ## Overview
 
 MCP Nexus connects the web chat and external Model Context Protocol (MCP) clients to a Gedemin accounting database on Firebird 5. Use it to look up account balances, review turnover for a period and find the documents behind a posting. The chat can present results as a table or chart.
+
+## Connect to the hosted service
+
+| Client | Address | Sign-in |
+|--------|---------|---------|
+| Web browser | [Open the Nexus chat](https://nexus.gdmn.app/chat) | Enter your Nexus access key on the sign-in page. The chat uses a secure session cookie. |
+| Cursor or another Streamable HTTP MCP client | `https://nexus.gdmn.app/mcp` | Send the same key in the `Authorization: Bearer <key>` header. |
+
+The public domain uses a publicly trusted TLS certificate. The reverse proxy on **gsoft** forwards `/mcp` over HTTPS to the MCP service on port 4005 and all other paths to the web gateway on port 4004. Both services run on the Windows host in the LAN. The proxy trusts the LAN certificate authority for these internal connections. Users connecting through the public domain only need the access key.
+
+### Cursor mcp.json
+
+Copy the [ready-to-use mcp.json](examples/cursor/mcp.json) to `~/.cursor/mcp.json` (on Windows, `%USERPROFILE%\.cursor\mcp.json`). For a project-specific connection, use `.cursor/mcp.json` in the project directory. If the file already exists, add the `nexus` entry under its existing `mcpServers` object.
+
+```json
+{
+  "mcpServers": {
+    "nexus": {
+      "url": "https://nexus.gdmn.app/mcp",
+      "headers": {
+        "Authorization": "Bearer ${env:MCP_API_KEY}"
+      }
+    }
+  }
+}
+```
+
+Set `MCP_API_KEY` in the environment that launches Cursor and restart Cursor. To enter the key directly in your **personal** config, replace the entire `${env:MCP_API_KEY}` placeholder with your key, keeping `Bearer` and the space that follows it. Keep the actual key out of version control.
 
 ### Supported database
 
@@ -20,8 +47,8 @@ Most tools read the database directly. Running a saved Gedemin report with `run_
 
 ### Prerequisites
 
-- **Node.js** 25 or higher
-- **pnpm** 10 or higher
+- **Node.js** 23 or higher as declared in the root package manifest (the Docker images use Node.js 24)
+- **pnpm** 10.28.1 as pinned in `package.json`
 - A Gedemin accounting database on Firebird 5 and a database user with read access
 
 ### Installation
@@ -48,7 +75,7 @@ OPENAI_PROJECT_KEY=proj_...
 # Optional, for standalone installations using the GPT proxy
 # OPENAI_SECURITY_KEY=your-proxy-key
 
-# MCP access control (required in production)
+# Access key required by the standalone HTTP MCP server
 MCP_API_KEY=generate-a-long-random-secret
 
 # Gedemin accounting database on the Firebird 5 host
@@ -63,7 +90,7 @@ NODE_FB_DB=D:/path/to/gedemin.fdb
 ```
 
 
-Set `MCP_API_KEY` to a long random secret before deploying. Sign in with that key at the LAN gateway, or verify it in **Settings** when accessing the web client directly.
+Set `MCP_API_KEY` to a long random secret before deploying. On the hosted server, `MCP_PUBLIC_ORIGIN=https://nexus.gdmn.app` enables browser requests from the public site. When using the local development web client directly, enter the key in **Settings**.
 
 The chat reads `OPENAI_API_KEY` from the web server environment. Users authenticate through MCP.
 
@@ -161,13 +188,13 @@ A public GitHub repo can still use a **private** container package:
 
 Only accounts with `read:packages` (or your org) can `docker pull` the image.
 
-### Production on VPS
+### Alternative deployment on a VPS
 
 On the server, keep secrets outside the git repo:
 
 ```bash
 sudo mkdir -p /opt/mcp-nexus
-sudo nano /opt/mcp-nexus/.env          # copy from .env.example, fill production values
+sudo nano /opt/mcp-nexus/.env          # configure the web service for this deployment
 sudo chmod 600 /opt/mcp-nexus/.env
 ```
 
@@ -198,42 +225,16 @@ Configure the web container with `MCP_UPSTREAM_URL` pointing to the v2 server. E
 
 | Method | Path                        | Description                              | Response              |
 |--------|-----------------------------|------------------------------------------|-----------------------|
-| `GET`  | `/api/health-check`         | Checking application liveness            | `OK` (200)            |
-| `*`    | `/api/mcp`                  | MCP BFF proxy (requires client Bearer token when `MCP_API_KEY` is set) | depends on request |
+| `POST` | `/mcp`                      | Public Streamable HTTP endpoint for MCP clients | MCP response, or `401` without a key |
+| `GET`  | `/chat`                     | Hosted web client | Chat page, or `303` to sign-in |
+| `GET`  | `/api/health-check`         | Web application liveness | `OK` (200) when accessed directly or through an authenticated gateway session |
+| `POST` | `/api/mcp`                  | Web client's proxy to the MCP server | MCP response for an authenticated request |
 
-`/api/health-check` — a minimalistic route that always returns a status of 200 and the text "OK". 
-Useful for:
-
-- health checks in Docker / Kubernetes
-- monitoring service availability
-- checking that the Next.js application launched correctly
-
-## Connecting external clients
-
-Direct MCP access is at `http://localhost:4005/mcp` (or your host's `MCP_PORT`). **Authentication is required** when `MCP_API_KEY` is set.
-
-### Cursor
-
-Add to [`.cursor/mcp.json`](.cursor/mcp.json):
-
-```json
-{
-  "mcpServers": {
-    "local-mcp": {
-      "url": "http://localhost:4005/mcp",
-      "headers": {
-        "Authorization": "Bearer ${env:MCP_API_KEY}"
-      }
-    }
-  }
-}
-```
-
-Set `MCP_API_KEY` in your environment (or Cursor env) to match the key on the MCP server.
+For local development, the standalone MCP endpoint is `http://127.0.0.1:4005/mcp`. Its local listener also exposes `GET /health` and `GET /ready`.
 
 ## Gedemin MCP server
 
-Connect an MCP client to `http://localhost:4005/mcp` with `Authorization: Bearer <MCP_API_KEY>`. The following tools are available from the standalone v2 server.
+Use `tools/list` to discover the available tools. The standalone v2 server provides the following accounting and discovery tools, among others.
 
 | Tool | Purpose |
 |------|---------|
@@ -270,7 +271,7 @@ There is **no** runtime switch to allow writes (`FIREBIRD_ALLOW_WRITE` is not im
 **Residual risks** (documented, not eliminated in code alone):
 
 - **Selectable stored procedures** (`SELECT * FROM MY_PROC(...)`) may have side effects depending on procedure body; `READ_ONLY` transactions should reject data modifications but this is environment-specific.
-- **Privileged DB user** — use a dedicated read-only Firebird user instead of `SYSDBA` in production (see `.env.example`).
+- **Privileged DB user** — use a dedicated read-only Firebird user in production. Connection variables are listed in the [stack environment template](.env.stack.example).
 - **Table-name preflight** does not parse quoted or schema-qualified identifiers; this affects discovery validation, not write access.
 
 Verify locally:
@@ -291,7 +292,7 @@ The Next.js chat registers these host tools in `GptFunctions`.
 
 Implementation: [`apps/web/lib/agent/`](apps/web/lib/agent/).
 
-Cursor / external MCP clients: point to `http://localhost:4005/mcp` (see [`.cursor/mcp.json`](.cursor/mcp.json) `local-mcp`) — they get the Gedemin MCP tools. Plan and presentation tools run inside the web assistant.
+External MCP clients receive the Gedemin server tools. The planning and presentation tools above run inside the web assistant.
 
 ## 🛠️ Tech Stack
 
@@ -310,4 +311,4 @@ Cursor / external MCP clients: point to `http://localhost:4005/mcp` (see [`.curs
 
 ## 📄 License
 
-This project is open source and available for educational and development purposes.
+This project is licensed under the [MIT License](LICENSE).

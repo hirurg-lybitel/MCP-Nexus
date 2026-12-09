@@ -1,6 +1,6 @@
 import { request, type IncomingHttpHeaders, type RequestListener } from 'node:http';
 import { createServer, type ServerOptions } from 'node:https';
-import type { BlockList } from 'node:net';
+import { gatewayRequestOrigin } from './gateway-origin.js';
 import { createLanWebAccess } from './web-lan-access.js';
 
 const hopByHopHeaders = [
@@ -16,36 +16,35 @@ function endToEndHeaders(headers: IncomingHttpHeaders) {
 }
 
 export function webLanHandler(options: {
-  authority: string;
-  allowedClients: BlockList;
+  localOrigin: URL;
+  publicOrigin?: URL;
   port: number;
   apiKey: string;
 }): RequestListener {
-  const { authority, allowedClients, port, apiKey } = options;
-  const origin = `https://${authority}`;
-  const authorize = createLanWebAccess(apiKey, origin);
+  const { localOrigin, publicOrigin, port, apiKey } = options;
+  const authorize = createLanWebAccess(apiKey);
 
   return async (req, res) => {
-    const client = req.socket.remoteAddress;
-    if (!client || !allowedClients.check(client)
-        || req.headers.host !== authority
-        || (req.headers.origin !== undefined && req.headers.origin !== origin)) {
+    const client = req.socket.remoteAddress ?? 'unknown';
+    const origin = gatewayRequestOrigin(req.headers, localOrigin, publicOrigin);
+    if (!origin) {
       res.writeHead(403, { 'Cache-Control': 'no-store' }).end('Forbidden');
       return;
     }
 
-    if (!await authorize(req, res, client)) return;
+    if (!await authorize(req, res, client, origin.origin)) return;
 
     const headers = endToEndHeaders(req.headers);
     // Pass the authenticated identity to the local web API in its existing format.
     headers.authorization = `Bearer ${apiKey}`;
+    headers.host = origin.host;
     delete headers.cookie;
     delete headers['x-api-key'];
     delete headers.forwarded;
     headers['x-forwarded-for'] = client;
-    headers['x-forwarded-host'] = authority;
+    headers['x-forwarded-host'] = origin.host;
     headers['x-forwarded-proto'] = 'https';
-    headers['x-forwarded-port'] = String(port);
+    headers['x-forwarded-port'] = origin.port || '443';
     headers['x-mcp-lan-web'] = '1';
 
     const upstream = request({
@@ -72,11 +71,11 @@ export function webLanHandler(options: {
 }
 
 export function startWebLanListener(
-  host: string, port: number, tls: ServerOptions, allowedClients: BlockList, apiKey: string
+  host: string, port: number, tls: ServerOptions, apiKey: string, publicOrigin?: URL,
 ) {
-  const authority = `${host}:${port}`;
-  const server = createServer(tls, webLanHandler({ authority, allowedClients, port, apiKey }));
+  const localOrigin = new URL(`https://${host}:${port}`);
+  const server = createServer(tls, webLanHandler({ localOrigin, publicOrigin, port, apiKey }));
   server.on('error', (error) => console.error(`[LAN web] ${error.message}`));
-  server.listen(port, host, () => console.error(`Web chat HTTPS listening on https://${authority}`));
+  server.listen(port, host, () => console.error(`Web chat HTTPS listening on ${localOrigin.origin}`));
   return server;
 }

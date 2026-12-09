@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { createServer as createHttpsServer } from 'node:https';
-import { BlockList, isIPv4 } from 'node:net';
-import { networkInterfaces } from 'node:os';
+import { isIPv4 } from 'node:net';
 import { loadFirebirdConfig } from '@mcp-nexus/db-firebird';
 import { createMcpExpressApp } from '@modelcontextprotocol/express';
 import { toNodeHandler } from '@modelcontextprotocol/node';
@@ -12,6 +11,7 @@ import {
   requireMcpAuth,
 } from './auth.js';
 import { createServer } from './create-server.js';
+import { gatewayRequestOrigin, readPublicOrigin } from './gateway-origin.js';
 import { checkWorkerLogin } from './startup.js';
 import { startWebLanListener } from './web-lan.js';
 
@@ -31,25 +31,15 @@ function startLanListeners(port: number, mountMcp: (app: McpApp) => void, apiKey
       throw new Error('MCP_LAN_TLS_KEY and MCP_LAN_TLS_CERT are required');
     }
 
-    const networkAddress = Object.values(networkInterfaces()).flat()
-      .find((address) => address?.family === 'IPv4' && address.address === host);
-    const prefix = Number(networkAddress?.cidr?.split('/')[1]);
-    if (!Number.isInteger(prefix) || prefix < 1) {
-      throw new Error('Could not determine the subnet for MCP_LAN_HOST');
-    }
-    const clients = new BlockList();
-    clients.addSubnet(host, prefix);
-
-    const app = createMcpExpressApp({ host, allowedHosts: [host] });
-    const origin = new URL(`https://${host}:${port}`).origin;
+    const publicOrigin = readPublicOrigin(process.env.MCP_PUBLIC_ORIGIN);
+    const localOrigin = new URL(`https://${host}:${port}`);
+    const app = createMcpExpressApp({ host });
     app.use((req, res, next) => {
-      const clientAddress = req.socket.remoteAddress;
-      if (!clientAddress || !isIPv4(clientAddress) || !clients.check(clientAddress)
-          || (req.headers.origin !== undefined && req.headers.origin !== origin)) {
+      if (!gatewayRequestOrigin(req.headers, localOrigin, publicOrigin)) {
         res.sendStatus(403);
         return;
       }
-      // This listener receives direct connections. Rate-limit by the socket peer.
+      // Rate-limit by the socket peer, including when that peer is a reverse proxy.
       delete req.headers['x-forwarded-for'];
       next();
     });
@@ -61,12 +51,12 @@ function startLanListeners(port: number, mountMcp: (app: McpApp) => void, apiKey
     };
     const mcp = createHttpsServer(tls, app);
     mcp.on('error', (error) => console.error(`[LAN] ${error.message}`));
-    mcp.listen(port, host, () => console.error(`MCP HTTPS listening on ${origin}/mcp`));
+    mcp.listen(port, host, () => console.error(`MCP HTTPS listening on ${localOrigin.origin}/mcp`));
 
     const webPort = process.env.MCP_LAN_WEB_PORT?.trim();
     const web = webPort && /^\d+$/.test(webPort) && Number(webPort) > 0
       && Number(webPort) <= 65535 && Number(webPort) !== port
-      ? startWebLanListener(host, Number(webPort), tls, clients, apiKey)
+      ? startWebLanListener(host, Number(webPort), tls, apiKey, publicOrigin)
       : undefined;
     if (webPort && !web) console.error('[LAN web] MCP_LAN_WEB_PORT must be a valid port distinct from MCP_PORT');
     return { mcp, web };

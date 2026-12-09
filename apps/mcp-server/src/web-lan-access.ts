@@ -83,11 +83,11 @@ function nextPage(candidate: string | null, fallback = '/chat') {
   return candidate && pagePaths.has(candidate) ? candidate : fallback;
 }
 
-export function createLanWebAccess(apiKey: string, origin: string) {
+export function createLanWebAccess(apiKey: string) {
   const limiter = new AuthFailureLimiter(loadAuthRateLimitOptions());
   const sessions = new Map<string, number>();
 
-  return async (req: IncomingMessage, res: ServerResponse, client: string): Promise<boolean> => {
+  return async (req: IncomingMessage, res: ServerResponse, client: string, origin: string): Promise<boolean> => {
     let url: URL;
     try {
       url = new URL(req.url ?? '/', origin);

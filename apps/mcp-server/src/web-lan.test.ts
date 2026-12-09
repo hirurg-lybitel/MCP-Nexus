@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer, request, type RequestListener } from 'node:http';
-import { BlockList, type AddressInfo } from 'node:net';
+import type { AddressInfo } from 'node:net';
 import { after, before, describe, it } from 'node:test';
+import { readPublicOrigin } from './gateway-origin.js';
 import { webLanHandler } from './web-lan.js';
 
 const authority = '192.0.2.10:4004';
+const publicOrigin = new URL('https://nexus.example');
 const apiKey = 'test-key';
 const formHeaders = { 'Content-Type': 'application/x-www-form-urlencoded', Origin: `https://${authority}` };
 
@@ -16,13 +18,10 @@ async function listen(handler: RequestListener) {
 }
 
 describe('LAN web gateway', () => {
-  const allowedClients = new BlockList();
   let upstream: Awaited<ReturnType<typeof listen>>;
   let gateway: Awaited<ReturnType<typeof listen>>;
-  let deniedGateway: Awaited<ReturnType<typeof listen>>;
 
   before(async () => {
-    allowedClients.addSubnet('127.0.0.1', 32);
     upstream = await listen(async (req, res) => {
       let body = '';
       for await (const chunk of req) body += chunk;
@@ -30,34 +29,35 @@ describe('LAN web gateway', () => {
         authorized: req.headers.authorization === `Bearer ${apiKey}`,
         forwardedFor: req.headers['x-forwarded-for'],
         proto: req.headers['x-forwarded-proto'],
+        host: req.headers.host,
+        forwardedHost: req.headers['x-forwarded-host'],
+        forwardedPort: req.headers['x-forwarded-port'],
         cookieForwarded: Boolean(req.headers.cookie),
         path: req.url,
         body,
       }));
     });
-    gateway = await listen(webLanHandler({ authority, allowedClients, port: upstream.port, apiKey }));
-    deniedGateway = await listen(webLanHandler({
-      authority, allowedClients: new BlockList(), port: upstream.port, apiKey,
+    gateway = await listen(webLanHandler({
+      localOrigin: new URL(`https://${authority}`), publicOrigin, port: upstream.port, apiKey,
     }));
   });
 
   after(async () => {
-    await Promise.all([gateway, deniedGateway, upstream].map(async (item) => {
+    await Promise.all([gateway, upstream].map(async (item) => {
       if (item) await new Promise<void>((resolve) => item.server.close(() => resolve()));
     }));
   });
 
   function call({
     headers = {},
-    port = gateway.port,
     path = '/api/openai',
     method = 'POST',
     body = method === 'POST' ? '{"query":"test"}' : '',
-  }: { headers?: Record<string, string>; port?: number; path?: string; method?: string; body?: string } = {}) {
+  }: { headers?: Record<string, string>; path?: string; method?: string; body?: string } = {}) {
     return new Promise<{ status: number; headers: Record<string, unknown>; body: string }>((resolve, reject) => {
       const req = request({
         hostname: '127.0.0.1',
-        port,
+        port: gateway.port,
         method,
         path,
         headers: { Host: authority, ...headers },
@@ -105,6 +105,7 @@ describe('LAN web gateway', () => {
       assert.equal(result.headers['cache-control'], 'private, no-store');
       assert.deepEqual(JSON.parse(result.body), {
         authorized: true, forwardedFor: '127.0.0.1', proto: 'https',
+        host: authority, forwardedHost: authority, forwardedPort: '4004',
         cookieForwarded: false, path: '/api/openai', body: '{"query":"test"}',
       });
     }
@@ -116,11 +117,34 @@ describe('LAN web gateway', () => {
     assert.equal((await call({ headers: { Cookie } })).status, 401);
   });
 
-  it('rejects unauthorized peers, host names and cross-origin requests even with the key', async () => {
+  it('authenticates API clients by key independently of the Host header', async () => {
+    const headers = { Host: 'proxy.example' };
+    assert.equal((await call({ headers })).status, 401);
+    assert.equal((await call({ headers: { ...headers, Authorization: 'Bearer invalid' } })).status, 401);
+    assert.equal((await call({ headers: { ...headers, Authorization: `Bearer ${apiKey}` } })).status, 200);
+  });
+
+  it('logs in on the public domain and forwards its HTTPS authority for the session', async () => {
+    const login = await call({
+      path: '/login', headers: { ...formHeaders, Host: publicOrigin.host, Origin: publicOrigin.origin },
+      body: `key=${apiKey}`,
+    });
+    assert.equal(login.status, 303);
+    const Cookie = (login.headers['set-cookie'] as string[])[0]!.split(';')[0]!;
+    const session = await call({
+      method: 'GET', path: '/chat',
+      headers: { Host: publicOrigin.host, Cookie, 'X-Forwarded-Host': 'other.example' },
+    });
+    assert.equal(session.status, 200);
+    const forwarded = JSON.parse(session.body);
+    assert.equal(forwarded.host, publicOrigin.host);
+    assert.equal(forwarded.forwardedHost, publicOrigin.host);
+    assert.equal(forwarded.forwardedPort, '443');
+  });
+
+  it('rejects unknown browser origins even with a matching Host and a valid key', async () => {
     const Authorization = `Bearer ${apiKey}`;
-    assert.equal((await call({ headers: { Authorization }, port: deniedGateway.port })).status, 403);
-    assert.equal((await call({ headers: { Authorization, Host: 'wrong.example:4004' } })).status, 403);
-    assert.equal((await call({ headers: { Authorization, Origin: 'https://wrong.example' } })).status, 403);
+    assert.equal((await call({ headers: { Authorization, Host: 'wrong.example', Origin: 'https://wrong.example' } })).status, 403);
     const crossOrigin = await call({
       path: '/login', headers: { ...formHeaders, Origin: 'https://wrong.example' }, body: `key=${apiKey}`,
     });
@@ -133,5 +157,15 @@ describe('LAN web gateway', () => {
     });
     assert.equal(login.status, 303);
     assert.equal(login.headers.location, '/chat');
+  });
+});
+
+describe('MCP_PUBLIC_ORIGIN', () => {
+  it('accepts a single HTTPS origin including an optional port', () => {
+    assert.equal(readPublicOrigin(undefined), undefined);
+    assert.equal(readPublicOrigin(' https://nexus.example:8443/ ')?.origin, 'https://nexus.example:8443');
+    for (const value of ['http://nexus.example', 'https://*.example', 'https://nexus.example/chat', 'https://name@nexus.example']) {
+      assert.throws(() => readPublicOrigin(value));
+    }
   });
 });
