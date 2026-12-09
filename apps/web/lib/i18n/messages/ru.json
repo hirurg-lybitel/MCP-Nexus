@@ -111,6 +111,7 @@
     "required": "Обязательно",
     "close": "Закрыть",
     "rawTranscript": "Сырой транскрипт",
+    "payloadTokens": "Токены (оценка) · аргументы {{args}} · результат для модели {{result}}",
     "firebird": {
       "executeSql": {
         "title": "Выполнение SQL",

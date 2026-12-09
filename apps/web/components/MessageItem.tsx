@@ -9,6 +9,7 @@ import ScalarResultView from "./ScalarResultView";
 import { detectResultViewMode } from "@/lib/chat/table-result-shape";
 import QueryPlanView from "./QueryPlanView";
 import ToolCallPanel from "./ToolCallPanel";
+import ToolCallMetrics from "./tools/ToolCallMetrics";
 import { chatMarkdownComponents } from "@/lib/chat/markdown-components";
 import { stripMarkdownTables } from "@/lib/chat/strip-markdown-tables";
 import TurnUsageFooter from "./TurnUsageFooter";
@@ -112,6 +113,7 @@ export default function MessageItem({
               : "py-1 text-slate-200"
         }`}
       >
+        {isToolPanel && developerMode && <ToolCallMetrics message={message} />}
         {isToolPanel ? (
           <ToolCallPanel
             toolName={message.toolName!}

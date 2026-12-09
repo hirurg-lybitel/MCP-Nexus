@@ -1,4 +1,5 @@
 import type { TurnUsageMeta } from '@/lib/chat/turn-usage';
+import type { ToolTokenCounts } from '@/lib/chat/tool-tokens';
 import type { TableKeyFields } from '@/lib/chat/table-key-fields';
 
 export interface TableColumnMeta {
@@ -77,6 +78,7 @@ export interface Message {
   toolTitle?: string;
   toolInput?: Record<string, unknown>;
   toolResult?: string;
+  toolTokenCounts?: ToolTokenCounts;
   isUiMessage?: boolean;
   /** Structured table rendered as a dedicated UI block (Firebird / SQL tools). */
   tableData?: TableDisplayData;

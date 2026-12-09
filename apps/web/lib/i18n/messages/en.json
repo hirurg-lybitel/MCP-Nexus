@@ -111,6 +111,7 @@
     "required": "Required",
     "close": "Close",
     "rawTranscript": "Raw transcript",
+    "payloadTokens": "Estimated tokens · arguments {{args}} · result sent to model {{result}}",
     "firebird": {
       "executeSql": {
         "title": "Execute SQL",

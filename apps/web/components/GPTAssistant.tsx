@@ -46,6 +46,7 @@ import { TurnUsageAccumulator } from '@/lib/chat/turn-usage';
 import { projectToolResultForModel } from '@/lib/agent/agent-tool-projector';
 import { toolResultPayload } from '@/lib/chat/tool-result-payload';
 import { sanitizeToolResultForUi } from '@/lib/chat/tool-result-ui-sanitize';
+import { estimateToolTokens } from '@/lib/chat/tool-tokens';
 import { useDomainContextStore } from '@/stores/useDomainContextStore';
 import { useLocaleStore } from '@/stores/useLocaleStore';
 import { useNotificationSettingsStore } from '@/stores/useNotificationSettingsStore';
@@ -509,6 +510,7 @@ export default function GPTAssistant({ active }: { active: boolean }) {
           };
 
           let result: string;
+          const entries: Message[] = [];
           try {
             updatePlan((plan) => markPlanStepRunning(plan, name));
             const input = JSON.parse(call.function.arguments) as Record<string, unknown>;
@@ -525,10 +527,6 @@ export default function GPTAssistant({ active }: { active: boolean }) {
             const details = name === 'get_journal_order' ? parseAccountingToolTable(name, result, 'correspondence') : null;
             const summary = name === 'get_account_analysis' ? parseAccountingToolTable(name, result, 'financial')
               : name === 'compare_cash_coverage' ? parseAccountingToolTable(name, result, 'coverage') : null;
-            const entries: Message[] = [];
-            if (shouldShowToolCallPanel(name)) {
-              entries.push({ ...toolMessage, toolResult: sanitizeToolResultForUi(name, result) });
-            }
             if (plan) {
               chat.updateMessages((messages) => messages.filter((message) => message.id !== planId));
               entries.push({ id: planId, role: 'assistant', content: '', timestamp: time, planData: plan, isUiMessage: true });
@@ -545,27 +543,29 @@ export default function GPTAssistant({ active }: { active: boolean }) {
                 isUiMessage: true,
               });
             }
-            chat.appendTurnMessages(id, entries);
             if (!plan && (name !== AgentToolName.PresentQueryResult || table || (sqlPresentation && !sqlPresentation.error))) {
               updatePlan((currentPlan) => markPlanStepCompleted(currentPlan, name));
             }
           } catch (error) {
             signal.throwIfAborted();
             result = JSON.stringify({ error: error instanceof Error ? error.message : 'Tool execution failed' });
-            if (shouldShowToolCallPanel(name)) {
-              chat.appendTurnMessages(id, [{
-                ...toolMessage,
-                toolInput: toolMessage.toolInput ?? { _raw: call.function.arguments },
-                toolResult: result,
-              }]);
-            }
+            toolMessage.toolInput ??= { _raw: call.function.arguments };
           }
 
+          const modelResult = projectToolResultForModel(name, result);
+          if (shouldShowToolCallPanel(name)) {
+            toolMessage.toolResult = sanitizeToolResultForUi(name, result);
+            toolMessage.toolTokenCounts = await estimateToolTokens(call.function.arguments, modelResult)
+              .catch(() => undefined);
+            signal.throwIfAborted();
+            entries.unshift(toolMessage);
+          }
+          chat.appendTurnMessages(id, entries);
           if (isSqlQueryTool(name)) finalSql.capture(toolMessage.toolInput ?? {}, result);
           conversation.push({
             role: 'tool',
             tool_call_id: call.id,
-            content: projectToolResultForModel(name, result),
+            content: modelResult,
           });
         }
         choice = await requestChoice();

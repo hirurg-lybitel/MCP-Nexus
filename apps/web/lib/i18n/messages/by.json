@@ -111,6 +111,7 @@
     "required": "Абавязкова",
     "close": "Зачыніць",
     "rawTranscript": "Сыры транскрыпт",
+    "payloadTokens": "Токены (ацэнка) · аргументы {{args}} · вынік для мадэлі {{result}}",
     "firebird": {
       "executeSql": {
         "title": "Выкананне SQL",
