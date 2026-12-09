@@ -19,7 +19,7 @@ import ResultActions from './ResultActions';
 import TableChartView from './TableChartView';
 import TableCellValue from './TableCellValue';
 import TableResultOverlay from './TableResultOverlay';
-import { detectChartSpec } from '@/lib/chat/table-chart-detect';
+import { detectChartSpec, type ChartSelection } from '@/lib/chat/table-chart-detect';
 import { cellKindFromFieldType, resolveDisplayKind } from '@/lib/chat/cell-format';
 import type { TableColumn, TableDisplayData } from '@/types';
 import { useTranslations } from '@/lib/i18n/use-translations';
@@ -63,6 +63,8 @@ export default function DataTableView({
   const { t } = useTranslations();
   const locale = useLocaleStore((s) => s.locale);
   const setPinnedMessage = useChatStore((s) => s.setPinnedMessage);
+  const updateMessages = useChatStore((s) => s.updateMessages);
+  const [localChartChoice, setLocalChartChoice] = useState<ChartSelection | null>(null);
   const pinnedMessageId = useChatStore((s) => s.pinnedMessageId);
   const isPinned =
     variant === 'inline' &&
@@ -121,14 +123,17 @@ export default function DataTableView({
     return sortTableRows(filtered, sort, visibleColumns);
   }, [rows, visibleColumns, filterText, sort]);
 
-  const baseChartSpec = useMemo(
-    () => detectChartSpec(visibleColumns, rows),
-    [visibleColumns, rows]
+  const chartProfile = useMemo(
+    () => detectChartSpec(visibleColumns, rows, meta?.keyFields),
+    [visibleColumns, rows, meta?.keyFields]
   );
 
-  const chartSpec = useMemo(() => baseChartSpec.chartable ? baseChartSpec : detectChartSpec(visibleColumns, processedRows),
-    [baseChartSpec, visibleColumns, processedRows]);
-  const showChartTab = chartSpec.chartable;
+  function setChartChoice(choice: ChartSelection | null) {
+    if (!messageId) return setLocalChartChoice(choice);
+    updateMessages(messages => messages.map(message => message.id === messageId && message.tableData
+      ? { ...message, tableData: { ...message.tableData, chartSelection: choice ?? undefined } }
+      : message));
+  }
 
   const { pageRows, totalPages, page: safePage } = useMemo(
     () => paginateRows(processedRows, page, DEFAULT_PAGE_SIZE),
@@ -289,7 +294,7 @@ export default function DataTableView({
 
 
         <div className="result-filters">
-          {showChartTab && (
+          {chartProfile && (
             <div className="chart-switch relative inline-grid grid-cols-2 rounded-lg p-1" data-view={viewMode}>
               <button
                 type="button"
@@ -322,12 +327,13 @@ export default function DataTableView({
           />
         </div>
 
-        {viewMode === 'chart' && showChartTab && chartSpec.chartable ? (
-          processedRows.length ? <TableChartView
-            spec={chartSpec}
-            columns={visibleColumns}
+        {viewMode === 'chart' && chartProfile ? (
+          <TableChartView
+            profile={chartProfile}
+            choice={messageId ? data.chartSelection ?? null : localChartChoice}
+            onChange={setChartChoice}
             rows={processedRows}
-          /> : <p role="status" className="py-4 text-sm text-gray-400">{t('table.noFilterMatch')}</p>
+          />
         ) : (
           <>
             <div className="overflow-x-auto max-w-full min-w-0 rounded-lg border border-slate-700/70">

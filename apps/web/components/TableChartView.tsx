@@ -1,65 +1,91 @@
 'use client';
 
-import { useMemo, type CSSProperties } from 'react';
-import { barChartScale, chartValueToNumber, type ChartSpec } from '@/lib/chat/table-chart-detect';
+import dynamic from 'next/dynamic';
+import { useMemo } from 'react';
+import { RotateCcw } from 'lucide-react';
 import { useTranslations } from '@/lib/i18n/use-translations';
-import { localeToBcp47 } from '@/lib/i18n/types';
-import type { TableColumn } from '@/types';
+import { chartPoints, chartTypes, resolveChartSelection, supportsDonut, type ChartProfile, type ChartSelection, type ChartType } from '@/lib/chat/table-chart-detect';
 
-interface TableChartViewProps {
-  spec: Extract<ChartSpec, { chartable: true }>;
-  columns: TableColumn[];
+const ResultChart = dynamic(() => import('./ResultChart'), { ssr: false });
+
+interface Props {
+  profile: ChartProfile;
+  choice: ChartSelection | null;
+  onChange: (choice: ChartSelection | null) => void;
   rows: Record<string, unknown>[];
 }
 
-export default function TableChartView({ spec, columns, rows }: TableChartViewProps) {
-  const { locale } = useTranslations();
-  const numberFormat = useMemo(
-    () => new Intl.NumberFormat(localeToBcp47(locale), { maximumFractionDigits: 6 }),
-    [locale]
-  );
-  const points = useMemo(() => rows.map((row, index) => {
-    const category = spec.labelKey ? row[spec.labelKey] : String(index + 1);
-    const value = chartValueToNumber(row[spec.valueKey]);
-    return {
-      label: category == null || category === '' ? `#${index + 1}` : String(category),
-      value: Number.isFinite(value) ? value : null,
-    };
-  }), [rows, spec]);
+export default function TableChartView({ profile, choice, onChange, rows }: Props) {
+  const { t, locale } = useTranslations();
+  const selection = useMemo(() => resolveChartSelection(profile, choice), [profile, choice]);
+  const { type, dimension, measures } = selection;
+  const axis = profile.fields.find(field => field.key === dimension);
+  const numeric = profile.fields.filter(field => field.kind === 'measure');
+  const available = numeric.filter(field => field.key !== dimension);
+  const points = useMemo(() => chartPoints(rows, axis, selection), [axis, rows, selection]);
+  const series = useMemo(() => selection.measures.map(key => profile.fields.find(field => field.key === key)!.label), [profile, selection]);
+  const donut = type === 'donut';
+  const axisLabel = donut ? t('chart.categories') : t(type === 'bar' ? 'chart.axisY' : 'chart.axisX');
+  const valueLabel = donut ? t('chart.measure') : t(type === 'bar' ? 'chart.measuresX' : 'chart.measuresY');
+  let notice: string | undefined;
+  if (!rows.length) notice = t('table.noFilterMatch');
+  else if (donut && !supportsDonut(points)) notice = t('chart.donutUnavailable');
+  else if (!points.some(point => point.values.some(value => value !== null))) notice = t('chart.noValues');
 
-  const values = points.map(({ value }) => value ?? 0);
-  const { zero, bars } = barChartScale(values, 0, 100);
-  const minimum = Math.min(0, ...values);
-  const maximum = Math.max(0, ...values);
-  const axisFormat = new Intl.NumberFormat(localeToBcp47(locale), { notation: 'compact', maximumSignificantDigits: 3 });
-  const measure = columns.find((col) => col.key === spec.valueKey)?.label ?? spec.valueKey;
+  function changeType(type: ChartType) {
+    let dimension = selection.dimension;
+    if (type === 'scatter' && numeric.length > 1 && axis?.kind !== 'measure') {
+      dimension = numeric.find(field => field.key !== measures[0])!.key;
+    }
+    onChange(resolveChartSelection(profile, { ...selection, type, dimension }));
+  }
+
+  function toggleMeasure(key: string) {
+    const next = measures.includes(key) ? measures.filter(other => other !== key) : [...measures, key];
+    if (next.length) onChange({ ...selection, measures: next });
+  }
 
   return (
-    <figure className="bar-figure" aria-label={measure} style={{ '--zero': zero + '%' } as CSSProperties}>
-      <figcaption>{measure}</figcaption>
-      <div className="bar-grid">
-        {points.map(({ label, value }, index) => {
-          const bar = bars[index]!;
-          const amount = value == null ? '—' : numberFormat.format(value);
-          return (
-            <div className="bar-row" key={index}>
-              <span className="bar-category">{label}</span>
-              <span aria-hidden="true" className="bar-track">
-                <span className="chart-bar" data-negative={value != null && value < 0}
-                  style={{ left: bar.x + '%', width: bar.width + '%' }} />
-              </span>
-              <span className="bar-value" title={value != null ? String(value) : undefined}>
-                {value != null && amount.length > 20 ? value.toExponential(3) : amount}
-              </span>
-            </div>
-          );
-        })}
-        <div className="bar-axis" aria-hidden="true">
-          {minimum < 0 && zero >= 18 && <span className="axis-min">{axisFormat.format(minimum)}</span>}
-          <span className="axis-zero" style={{ left: zero + '%', transform: 'translateX(-' + zero + '%)' }}>0</span>
-          {maximum > 0 && zero <= 82 && <span className="axis-max">{axisFormat.format(maximum)}</span>}
-        </div>
+    <div className="chart-workbench">
+      <div className="chart-fields">
+        <label>{t('chart.type')}
+          <select value={type} onChange={event => changeType(event.target.value as ChartType)}>
+            {chartTypes.map(kind => <option key={kind} value={kind}>{t('chart.' + kind)}</option>)}
+          </select>
+        </label>
+        <label>{axisLabel}
+          <select value={dimension ?? ''} onChange={event => onChange(resolveChartSelection(profile, { ...selection, dimension: event.target.value || null }))}>
+            <option value="">{t('chart.rowIndex')}</option>
+            {profile.fields.filter(field => numeric.some(measure => measure.key !== field.key)).map(field =>
+              <option key={field.key} value={field.key}>{field.label}</option>)}
+          </select>
+        </label>
+        <button type="button" className="chart-reset" disabled={!choice} onClick={() => onChange(null)}>
+          <RotateCcw size={14} aria-hidden />{t('chart.auto')}
+        </button>
       </div>
-    </figure>
+      {donut ? (
+        <label className="chart-single-measure">{valueLabel}
+          <select value={measures[0]} onChange={event => onChange({ ...selection, measures: [event.target.value] })}>
+            {available.map(field => <option key={field.key} value={field.key}>{field.label}</option>)}
+          </select>
+        </label>
+      ) : (
+        <fieldset className="chart-measures">
+          <legend>{valueLabel}</legend>
+          <div>{available.map(field => (
+            <label key={field.key}>
+              <input type="checkbox" checked={measures.includes(field.key)} disabled={measures.length === 1 && measures[0] === field.key}
+                onChange={() => toggleMeasure(field.key)} />
+              {field.label}
+            </label>
+          ))}</div>
+        </fieldset>
+      )}
+      {notice ? <p role="status">{notice}</p> : (
+        <ResultChart type={type} axis={axis} points={points} series={series} locale={locale}
+          description={[t('chart.' + type), axis?.label ?? t('chart.rowIndex'), ...series].join(' · ')} />
+      )}
+    </div>
   );
 }

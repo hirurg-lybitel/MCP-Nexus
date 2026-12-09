@@ -190,6 +190,25 @@
     "ai": "AI",
     "you": "You"
   },
+  "chart": {
+    "type": "Chart type",
+    "bar": "Horizontal bars",
+    "column": "Columns",
+    "stacked": "Stacked columns",
+    "line": "Lines",
+    "scatter": "Scatter",
+    "donut": "Donut",
+    "axisX": "X axis",
+    "axisY": "Y axis",
+    "measuresX": "X-axis measures",
+    "measuresY": "Y-axis measures",
+    "measure": "Measure",
+    "categories": "Categories",
+    "rowIndex": "Row number",
+    "auto": "Auto-select",
+    "donutUnavailable": "Choose a measure with a nonnegative value in every row and at least one positive value to show shares.",
+    "noValues": "No numeric values to plot in the selected rows."
+  },
   "table": {
     "rowCountFew": "{{count}} rows",
     "noRows": "No rows returned.",

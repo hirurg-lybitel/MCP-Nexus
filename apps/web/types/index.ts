@@ -1,6 +1,7 @@
 import type { TurnUsageMeta } from '@/lib/chat/turn-usage';
 import type { ToolTokenCounts } from '@/lib/chat/tool-tokens';
 import type { TableKeyFields } from '@/lib/chat/table-key-fields';
+import type { ChartSelection } from '@/lib/chat/table-chart-detect';
 
 export interface TableColumnMeta {
   fieldType?: string | null;
@@ -43,6 +44,7 @@ export interface QueryPlanData {
 
 export interface TableDisplayData {
   title?: string;
+  chartSelection?: ChartSelection;
   /** Keep grid actions available for short SQL result sets. */
   forceTable?: boolean;
   columns: TableColumn[];

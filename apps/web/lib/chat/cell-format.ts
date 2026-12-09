@@ -245,15 +245,15 @@ export function resolveDisplayKind(
   return baseKind;
 }
 
-function parseNumeric(value: unknown): number | null {
-  if (typeof value === 'number' && Number.isFinite(value)) {
-    return value;
-  }
-  if (typeof value === 'string') {
-    const parsed = Number(value.trim().replace(/,/g, ''));
-    return Number.isFinite(parsed) ? parsed : null;
-  }
-  return null;
+export function parseCellNumber(value: unknown): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  if (typeof value !== 'string' || !value.trim()) return null;
+  // Firebird sends decimals as strings. Preserve comma-grouped numbers from existing results.
+  const raw = value.trim();
+  const numeric = /^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$/.test(raw) ? raw.replace(/,/g, '') : raw.replace(',', '.');
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(numeric)) return null;
+  const parsed = Number(numeric);
+  return Number.isFinite(parsed) ? parsed : null;
 }
 
 function parseDate(value: unknown): Date | null {
@@ -308,7 +308,7 @@ export function formatCellPlainText(
   }
 
   if (kind === 'integer' || kind === 'decimal') {
-    const num = parseNumeric(value);
+    const num = parseCellNumber(value);
     if (num == null) {
       return String(value ?? '');
     }
