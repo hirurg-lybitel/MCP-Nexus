@@ -38,6 +38,22 @@ describe('parseApiUsage', () => {
 });
 
 describe('TurnUsageAccumulator', () => {
+  it('prices Luna cache writes and long context separately for each model call', () => {
+    const acc = new TurnUsageAccumulator();
+    for (const prompt_tokens of [272_000, 273_000]) {
+      acc.recordApiUsage({
+        prompt_tokens,
+        completion_tokens: 2000,
+        prompt_tokens_details: { cached_tokens: 100_000, cache_write_tokens: 50_000 },
+      }, 'gpt-6-luna');
+    }
+    const meta = acc.build('gpt-6-luna');
+    const first = (122_000 * 0.1 + 100_000 * 0.01 + 50_000 * 0.125 + 2000 * 0.5) / 1e6;
+    const second = ((123_000 * 0.1 + 100_000 * 0.01 + 50_000 * 0.125) * 2 + 2000 * 0.5 * 1.5) / 1e6;
+    assert.ok(Math.abs(meta.estimatedCostUsd - (first + second)) < 1e-12);
+    assert.equal(meta.usage.cacheWriteTokens, 100_000);
+  });
+
   it('sums usage across LLM rounds and counts tools', () => {
     const acc = new TurnUsageAccumulator();
 

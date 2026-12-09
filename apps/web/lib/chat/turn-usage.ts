@@ -10,6 +10,7 @@ export interface ApiUsageSlice {
   completionTokens: number;
   totalTokens: number;
   cachedTokens?: number;
+  cacheWriteTokens?: number;
 }
 
 export interface TurnResourceMetrics {
@@ -53,11 +54,16 @@ export function parseApiUsage(usage: unknown): ApiUsageSlice | null {
     : promptTokens + completionTokens;
 
   let cachedTokens: number | undefined;
+  let cacheWriteTokens: number | undefined;
   const details = record.prompt_tokens_details;
   if (details && typeof details === 'object') {
     const cached = Number((details as Record<string, unknown>).cached_tokens);
     if (Number.isFinite(cached) && cached > 0) {
       cachedTokens = cached;
+    }
+    const writes = Number((details as Record<string, unknown>).cache_write_tokens);
+    if (Number.isFinite(writes) && writes > 0) {
+      cacheWriteTokens = writes;
     }
   }
 
@@ -66,6 +72,7 @@ export function parseApiUsage(usage: unknown): ApiUsageSlice | null {
     completionTokens,
     totalTokens,
     ...(cachedTokens !== undefined ? { cachedTokens } : {}),
+    ...(cacheWriteTokens !== undefined ? { cacheWriteTokens } : {}),
   };
 }
 
@@ -78,20 +85,24 @@ function mergeUsage(
     completionTokens: target.completionTokens + slice.completionTokens,
     totalTokens: target.totalTokens + slice.totalTokens,
     cachedTokens: (target.cachedTokens ?? 0) + (slice.cachedTokens ?? 0),
+    cacheWriteTokens: (target.cacheWriteTokens ?? 0) + (slice.cacheWriteTokens ?? 0),
   };
 }
 
 export class TurnUsageAccumulator {
   private usage: ApiUsageSlice = emptyUsage();
+  private estimatedCostUsd = 0;
   private llmRoundCount = 0;
   private toolCallsByName: Record<string, number> = {};
 
-  recordApiUsage(usage: unknown, _model: string): void {
+  recordApiUsage(usage: unknown, model: string): void {
     const slice = parseApiUsage(usage);
     if (!slice) {
       return;
     }
     this.usage = mergeUsage(this.usage, slice);
+    // Long-context rates depend on the input size of each API request.
+    this.estimatedCostUsd += estimateUsageCostUsd(model, slice);
     this.llmRoundCount += 1;
   }
 
@@ -114,12 +125,13 @@ export class TurnUsageAccumulator {
       ...(this.usage.cachedTokens === 0
         ? { cachedTokens: undefined }
         : {}),
+      ...(this.usage.cacheWriteTokens === 0 ? { cacheWriteTokens: undefined } : {}),
     };
 
     return {
       model,
       usage,
-      estimatedCostUsd: estimateUsageCostUsd(model, usage),
+      estimatedCostUsd: this.estimatedCostUsd,
       resources: {
         llmRoundCount: this.llmRoundCount,
         toolCallCount,

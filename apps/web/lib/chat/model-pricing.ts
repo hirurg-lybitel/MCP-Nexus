@@ -5,6 +5,7 @@ export interface ModelPricingRates {
   inputPer1M: number;
   outputPer1M: number;
   cachedInputPer1M: number;
+  cacheWritePer1M?: number;
 }
 
 const MODEL_PRICING: Record<string, ModelPricingRates> = {
@@ -28,6 +29,12 @@ const MODEL_PRICING: Record<string, ModelPricingRates> = {
     outputPer1M: 4.5,
     cachedInputPer1M: 0.075,
   },
+  'gpt-6-luna': {
+    inputPer1M: 0.10,
+    outputPer1M: 0.50,
+    cachedInputPer1M: 0.01,
+    cacheWritePer1M: 0.125,
+  },
 };
 
 export const PRICING_NOTE_KNOWN =
@@ -49,13 +56,19 @@ export function estimateUsageCostUsd(
   }
 
   const cached = usage.cachedTokens ?? 0;
-  const billableInput = Math.max(0, usage.promptTokens - cached);
+  const writes = usage.cacheWriteTokens ?? 0;
+  const billableInput = Math.max(0, usage.promptTokens - cached - writes);
 
   const inputCost = (billableInput / 1_000_000) * rates.inputPer1M;
   const cachedCost = (cached / 1_000_000) * rates.cachedInputPer1M;
+  const writeCost = (writes / 1_000_000) * (rates.cacheWritePer1M ?? rates.inputPer1M);
   const outputCost = (usage.completionTokens / 1_000_000) * rates.outputPer1M;
 
-  return inputCost + cachedCost + outputCost;
+  const inputTotal = inputCost + cachedCost + writeCost;
+  if (model === 'gpt-6-luna' && usage.promptTokens > 272_000) {
+    return inputTotal * 2 + outputCost * 1.5;
+  }
+  return inputTotal + outputCost;
 }
 
 export function formatCostUsd(cost: number): string {

@@ -46,6 +46,8 @@ describe('server-configured model access', () => {
       assert.equal(headers.get('openai-project'), 'proj_test');
       const payload = JSON.parse(String(init.body));
       assert.deepEqual(payload.messages, messages);
+      assert.equal(payload.model, 'gpt-6-luna');
+      assert.equal(payload.reasoning_effort, 'none');
       assert.ok(!('openai_api_key' in payload) && !('security_key' in payload));
       return Response.json({ choices: [] });
     });

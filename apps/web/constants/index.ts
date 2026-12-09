@@ -29,7 +29,9 @@ export type GPT_MODEL = {
 export const MAX_TOKENS = 16384;
 
 export const GPT_MODEL_GENERAL: GPT_MODEL = {
-  model: 'gpt-5.4-mini',
+  model: 'gpt-6-luna',
+  // Luna requires this setting for function calling in Chat Completions.
+  reasoning_effort: 'none',
   max_completion_tokens: MAX_TOKENS,
 };
 
