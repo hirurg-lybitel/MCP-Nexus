@@ -32,15 +32,14 @@ import { Message, QueryPlanData, Tool } from '@/types';
 import { getHoroscope } from '@/lib/openai/actions';
 import { useMcpKeyStore } from '@/stores/useMcpKeyStore';
 import Link from 'next/link';
-import { ArrowUpRight, Trash } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
 import PromptArgsModal from './PromptArgsModal';
-import ConfirmDialog from './ConfirmDialog';
 import { McpPrompt } from '@/lib/mcp/client';
-import Button from './basic/Button';
 import { parseQueryPlanFromToolResult } from '@/lib/chat/parse-query-plan';
 import { FinalSqlResult, isSqlQueryTool, parseTableFromToolResult } from '@/lib/chat/parse-tool-table';
 import { parseAccountingToolTable } from '@/lib/chat/parse-accounting-table';
 import { stripMarkdownTables } from '@/lib/chat/strip-markdown-tables';
+import { JOURNAL_TOTALS_INSTRUCTION, JOURNAL_TOTALS_MARKER, journalPeriodSummary, renderJournalTotals } from '@/lib/chat/journal-period-summary';
 import { buildSystemPrompt, SQL_RESULT_EXPLANATION } from '@/lib/chat/system-prompt';
 import { TurnUsageAccumulator } from '@/lib/chat/turn-usage';
 import { projectToolResultForModel } from '@/lib/agent/agent-tool-projector';
@@ -103,7 +102,6 @@ export default function GPTAssistant({ active }: { active: boolean }) {
   const [commandFilter, setCommandFilter] = useState('');
   const [selectedPromptIndex, setSelectedPromptIndex] = useState(0);
   const [showArgsModal, setShowArgsModal] = useState(false);
-  const [showClearConfirm, setShowClearConfirm] = useState(false);
   const [selectedPrompt, setSelectedPrompt] = useState<McpPrompt | null>(null);
 
   const { mcpKey, isValidated } = useMcpKeyStore();
@@ -447,15 +445,17 @@ export default function GPTAssistant({ active }: { active: boolean }) {
       ];
       let tablePresented = false;
       const finalSql = new FinalSqlResult();
+      const journalSummaries = new Set<string>();
       const toolsForTurn = selectMcpToolsForQuestion(userMessage.content, mcpTools);
 
-      async function requestChoice() {
+      async function requestChoice(finalOnly = false) {
+        const messages = [...conversation];
+        if (finalSql.hasRows()) messages.push({ role: 'system', content: SQL_RESULT_EXPLANATION });
+        if (journalSummaries.size) messages.push({ role: 'system', content: JOURNAL_TOTALS_INSTRUCTION });
         const request: ChatCompletionCreateParamsBase = {
           ...GPT_MODEL_GENERAL,
-          tools: [...GptFunctions, ...toolsForTurn],
-          messages: finalSql.hasRows()
-            ? [...conversation, { role: 'system', content: SQL_RESULT_EXPLANATION }]
-            : conversation,
+          tools: finalOnly ? undefined : [...GptFunctions, ...toolsForTurn],
+          messages,
         };
         const response = await fetch('/api/openai', {
           method: 'POST',
@@ -525,6 +525,10 @@ export default function GPTAssistant({ active }: { active: boolean }) {
             const plan = parseQueryPlanFromToolResult(name, result);
             const table = sqlPresentation ? null : parseTableFromToolResult(name, result);
             const details = name === 'get_journal_order' ? parseAccountingToolTable(name, result, 'correspondence') : null;
+            if (name === 'get_journal_order') {
+              const summaryText = journalPeriodSummary(result, locale);
+              if (summaryText) journalSummaries.add(summaryText);
+            }
             const summary = name === 'get_account_analysis' ? parseAccountingToolTable(name, result, 'financial')
               : name === 'compare_cash_coverage' ? parseAccountingToolTable(name, result, 'coverage') : null;
             if (plan) {
@@ -585,8 +589,19 @@ export default function GPTAssistant({ active }: { active: boolean }) {
           isUiMessage: true,
         }]);
       }
-      const content = choice.message.content || t('chat.noResponse');
-      const finalContent = tablePresented ? stripMarkdownTables(content, locale) : content;
+      const prose = (value: string | null) => tablePresented ? stripMarkdownTables(value || '', locale) : value || '';
+      let content = prose(choice.message.content);
+      if (journalSummaries.size && !content.includes(JOURNAL_TOTALS_MARKER)) {
+        conversation.push({ role: 'assistant', content }, {
+          role: 'system', content: 'Revise the final answer using the required journal totals block. Preserve other requested findings.',
+        });
+        try {
+          content = prose((await requestChoice(true)).message.content);
+        } catch {
+          signal.throwIfAborted(); // The completed report can still be displayed if rewriting fails.
+        }
+      }
+      const finalContent = renderJournalTotals(content, journalSummaries) || t('chat.noResponse');
       chat.appendTurnMessages(id, [{
         id: 'assistant-' + id,
         role: 'assistant',
@@ -644,38 +659,14 @@ export default function GPTAssistant({ active }: { active: boolean }) {
         promptName={selectedPrompt?.name || ''}
       />
 
-      <ConfirmDialog
-        isOpen={active && showClearConfirm}
-        onClose={() => setShowClearConfirm(false)}
-        onConfirm={() => useChatStore.getState().clearHistory()}
-        title={t('chat.clearHistoryConfirmTitle')}
-        message={t('chat.clearHistoryConfirmMessage')}
-        confirmLabel={t('chat.clearHistoryConfirm')}
-        cancelLabel={t('promptModal.cancel')}
-        confirmDisabled={loading}
-      />
-
       {active && toolsOpen && <ToolsPanel tools={toolsList} onClose={() => setToolsOpen(false)} />}
 
       <div className={'chat-main relative flex h-full min-w-0 flex-1 flex-col ' + (welcome ? 'is-welcome' : '')}>
-        {(messages.length > 0 || domainContext.trim()) && <header className="shrink-0">
-          <div className="mx-auto flex min-h-12 w-full max-w-4xl items-center gap-2 px-3 sm:px-6">
-            {domainContext.trim() && <p className="text-xs text-gray-400">{t('chat.userContextActive')}</p>}
-            {messages.length > 0 && (
-              <Button
-                variant="secondary"
-                size="xs"
-                className="ms-auto min-h-9 border-transparent! bg-transparent! text-slate-400! hover:bg-slate-800! hover:text-white!"
-                onClick={() => setShowClearConfirm(true)}
-                disabled={loading}
-                aria-label={t('chat.clearHistory')}
-                title={t('chat.clearHistory')}
-              >
-                <Trash className="size-4" aria-hidden />
-              </Button>
-            )}
-          </div>
-        </header>}
+        {domainContext.trim() && (
+          <p className="mx-auto w-full max-w-4xl shrink-0 px-3 py-2 text-xs text-gray-400 sm:px-6">
+            {t('chat.userContextActive')}
+          </p>
+        )}
 
         <PinnedTableDock />
 

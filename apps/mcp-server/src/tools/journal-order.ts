@@ -7,7 +7,7 @@ import {
   type AccountNameIndex,
 } from '../lib/account-names.js';
 import { resolveActiveChart } from '../lib/active-chart.js';
-import { addMoney, compareMoney, formatMoney } from '../lib/money.js';
+import { addMoney, compareMoney, formatMoney, subMoney } from '../lib/money.js';
 import { buildJournalOrderSql, journalAccountKeysSql, type JournalGrouping } from '../lib/journal-order-sql.js';
 import {
   accountKeyParam,
@@ -52,6 +52,7 @@ const outputSchema = z.object({
   allHoldingCompanies: z.boolean().optional(),
   appliedFilters: z.record(z.string(), z.unknown()).optional(),
   groupBy: z.string().optional(),
+  periodTotals: z.object({ ncuDebit: z.string(), ncuCredit: z.string(), netDebitNcu: z.string() }).optional(),
   rows: z.array(z.record(z.string(), z.unknown())).optional(),
   rowCount: z.number().optional(),
   dataCutoff: z.string().nullable().optional(),
@@ -93,7 +94,7 @@ export function pivotJournal(
   groupBy: JournalGrouping,
   nameIndex?: AccountNameIndex,
   scopeAlias?: string
-): Record<string, unknown>[] {
+) {
   type Bucket = {
     key: string;
     alias: string;
@@ -163,19 +164,28 @@ export function pivotJournal(
       .filter(row => compareMoney(row[side], '0') > 0)
       .sort((a, b) => compareMoney(b[side], a[side]))
       .slice(0, 10);
-    const out: Record<string, unknown> = {
+    return {
       groupKey: b.key,
       alias: b.alias,
       accountName: lookupAccountName(names, b.alias),
       ncuDebit: b.ncuDebit,
       ncuCredit: b.ncuCredit,
+      ...(groupBy === 'ENTRYDATE' ? { entryDate: b.key } : {}),
+      ...(groupBy === 'MONTH' ? { month: b.key } : {}),
       correspondence,
       ...(groupBy === 'ENTRYDATE' ? {} : { topDebit: top('ncuDebit'), topCredit: top('ncuCredit') }),
     };
-    if (groupBy === 'ENTRYDATE') out.entryDate = b.key;
-    if (groupBy === 'MONTH') out.month = b.key;
-    return out;
   });
+}
+
+export function journalPeriodTotals(rows: ReadonlyArray<{ ncuDebit: string; ncuCredit: string }>) {
+  let ncuDebit = '0';
+  let ncuCredit = '0';
+  for (const row of rows) {
+    ncuDebit = addMoney(ncuDebit, row.ncuDebit);
+    ncuCredit = addMoney(ncuCredit, row.ncuCredit);
+  }
+  return { ncuDebit, ncuCredit, netDebitNcu: subMoney(ncuDebit, ncuCredit) };
 }
 
 function rowField(row: Record<string, unknown>, ...keys: string[]): unknown {
@@ -195,7 +205,7 @@ export function registerJournalOrderTool(server: McpServer): void {
       description:
         'Journal-order view for one account and period: rows grouped by date/month with turnover and correspondence breakdown. ' +
         'Use for an explicitly requested journal/order or correspondence breakdown. For a comparison of account turnovers use get_trial_balance. For revenue, taxes, costs and financial result use get_account_analysis. ' +
-        'For journal month or period totals set groupBy=MONTH or NONE. Read ncuDebit/ncuCredit and the pre-ranked topDebit/topCredit for leading counterparts. ' +
+        'Use groupBy=MONTH for monthly rows. For any grouping, periodTotals gives exact debit, credit and net debit for the full selected period. Use topDebit/topCredit for leading counterparts. ' +
         'Resolve accountKey via find_account. Omit companyKey when unnamed; when named, use find_counterparty — never invent. ' +
         'Do not rebuild with run_sql.',
       inputSchema,
@@ -277,6 +287,7 @@ export function registerJournalOrderTool(server: McpServer): void {
           allHoldingCompanies: params.allHoldingCompanies,
           appliedFilters: appliedFilters(filterMeta),
           groupBy,
+          periodTotals: journalPeriodTotals(rows),
           rows,
           rowCount: rows.length,
         });

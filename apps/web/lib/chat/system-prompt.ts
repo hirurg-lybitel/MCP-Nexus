@@ -29,7 +29,7 @@ export const WEB_HOST_TOOLS_SECTION =
   'Skip planning only for trivial probes.\n\n' +
   '## After data tools\n' +
   '- ' + SQL_RESULT_EXPLANATION + '\n' +
-  '- Always state key totals in the final answer. For accounting questions, include the organization, period and currency when relevant, as well as figures from totals / saldo* / turnover*.\n' +
+  '- Quote accounting totals only from the report’s aggregate fields (periodTotals, totals, saldo*, turnover*), for the same scope and filters. Include the organization, period and currency when relevant. If the report lacks the requested aggregate, query the period total with the same filters (groupBy=NONE for a journal); if unavailable, say so. Never add, subtract or estimate amounts in prose.\n' +
   '- Prefer the tool’s calculated fields when available. For operating performance use operatingSummary, never the gross turnover of the account. For cash coverage use coverage.status as the yes/no answer and differenceNcu as the size and direction of the gap. For journal rankings use topDebit and topCredit and keep the returned order.\n' +
   '- Do **not** paste hundreds of rows as markdown/pipe tables in chat text.\n' +
   '- Refer to the result above for row detail when the UI has a table from SQL or an accounting tool. For a tool result without a table (e.g. get_balance with summaryOnly), put the needed numbers in the text.';

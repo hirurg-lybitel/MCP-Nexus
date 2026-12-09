@@ -17,7 +17,7 @@ describe('buildSystemPrompt', () => {
     assert.ok(prompt.includes('get_trial_balance'));
     assert.ok(prompt.includes('AC_ENTRY'));
     assert.ok(prompt.includes('Host tools (MCP-Nexus web UI only)'));
-    assert.ok(prompt.includes('Always state key totals'));
+    assert.ok(prompt.includes('Quote accounting totals only from the report’s aggregate fields'));
     assert.ok(!prompt.includes('You are a Firebird data assistant'));
   });
 
