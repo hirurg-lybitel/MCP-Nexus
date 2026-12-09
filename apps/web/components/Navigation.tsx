@@ -1,6 +1,6 @@
 'use client';
 
-import { Menu, X } from 'lucide-react';
+import { Menu, Trash, X } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import LanguageSwitcher from './LanguageSwitcher';
@@ -8,6 +8,8 @@ import { useTranslations } from '@/lib/i18n/use-translations';
 import { useEffect, useState } from 'react';
 import Modal from './basic/Modal';
 import useMobileLayout from './basic/useMobileLayout';
+import ConfirmDialog from './ConfirmDialog';
+import { useChatStore } from '@/stores/useChatStore';
 
 export default function Navigation() {
   const pathname = usePathname();
@@ -26,7 +28,7 @@ export default function Navigation() {
 
   return (
     <nav aria-label={t('navigation.menu')} className="nx-nav fixed inset-x-0 top-0 z-50">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div className="max-w-7xl mx-auto px-2 min-[360px]:px-4 sm:px-6 lg:px-8">
         <div className="flex h-[calc(4rem-1px)] justify-between">
           <div className="flex">
             <div className="shrink-0 flex items-center">
@@ -52,7 +54,8 @@ export default function Navigation() {
               })}
             </div>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1 sm:gap-3">
+            {pathname === '/chat' && <ClearHistoryAction />}
             <LanguageSwitcher variant="dropdown" />
             {mobile && <MobileMenu key={pathname} pathname={pathname} navItems={navItems} />}
           </div>
@@ -60,6 +63,41 @@ export default function Navigation() {
       </div>
 
     </nav>
+  );
+}
+
+function ClearHistoryAction() {
+  const { t } = useTranslations();
+  const hasMessages = useChatStore((state) => state.messages.length > 0);
+  const loading = useChatStore((state) => state.messages.some((message) => message.turnStatus === 'pending'));
+  const [open, setOpen] = useState(false);
+
+  if (!hasMessages) return null;
+
+  return (
+    <>
+      <button
+        type="button"
+        className="icon-control disabled:opacity-50"
+        onClick={() => setOpen(true)}
+        disabled={loading}
+        aria-haspopup="dialog"
+        aria-label={t('chat.clearHistory')}
+        title={t('chat.clearHistory')}
+      >
+        <Trash size={16} aria-hidden />
+      </button>
+      <ConfirmDialog
+        isOpen={open}
+        onClose={() => setOpen(false)}
+        onConfirm={() => useChatStore.getState().clearHistory()}
+        title={t('chat.clearHistoryConfirmTitle')}
+        message={t('chat.clearHistoryConfirmMessage')}
+        confirmLabel={t('chat.clearHistoryConfirm')}
+        cancelLabel={t('promptModal.cancel')}
+        confirmDisabled={loading}
+      />
+    </>
   );
 }
 
