@@ -14,28 +14,41 @@ MCP Nexus connects the web chat and external Model Context Protocol (MCP) client
 | Client | Address | Sign-in |
 |--------|---------|---------|
 | Web browser | [Open the Nexus chat](https://nexus.gdmn.app/chat) | Enter your Nexus access key on the sign-in page. The chat uses a secure session cookie. |
-| Cursor or another Streamable HTTP MCP client | `https://nexus.gdmn.app/mcp` | Send the same key in the `Authorization: Bearer <key>` header. |
+| IDE or other Streamable HTTP MCP client | `https://nexus.gdmn.app/mcp` | Send the same key in the `Authorization: Bearer <key>` header. |
 
 The public domain uses a publicly trusted TLS certificate. The reverse proxy on **gsoft** forwards `/mcp` over HTTPS to the MCP service on port 4005 and all other paths to the web gateway on port 4004. Both services run on the Windows host in the LAN. The proxy trusts the LAN certificate authority for these internal connections. Users connecting through the public domain only need the access key.
 
-### Cursor mcp.json
+### IDE connection examples
 
-Copy the [ready-to-use mcp.json](examples/cursor/mcp.json) to `~/.cursor/mcp.json` (on Windows, `%USERPROFILE%\.cursor\mcp.json`). For a project-specific connection, use `.cursor/mcp.json` in the project directory. If the file already exists, add the `nexus` entry under its existing `mcpServers` object.
+Choose the row for the IDE **and the assistant** you use. Each example is a complete configuration for Nexus. If you already have a configuration, merge its Nexus entry and any referenced input into your existing file.
 
-```json
-{
-  "mcpServers": {
-    "nexus": {
-      "url": "https://nexus.gdmn.app/mcp",
-      "headers": {
-        "Authorization": "Bearer ${env:MCP_API_KEY}"
-      }
-    }
-  }
-}
-```
+- If the example references `MCP_API_KEY`, set that environment variable to your raw Nexus key on the machine that runs the assistant, then restart the assistant or IDE.
+- If the example contains `Bearer YOUR_NEXUS_KEY`, replace only `YOUR_NEXUS_KEY` in your **personal** configuration. Keep the space after `Bearer` and keep the populated file out of Git.
+- If the IDE prompts for the key, enter the raw key. The example supplies the `Bearer` prefix.
 
-Set `MCP_API_KEY` in the environment that launches Cursor and restart Cursor. To enter the key directly in your **personal** config, replace the entire `${env:MCP_API_KEY}` placeholder with your key, keeping `Bearer` and the space that follows it. Keep the actual key out of version control.
+| IDE and assistant | Example | Where to use it |
+|---|---|---|
+| VS Code with GitHub Copilot | [mcp-config.json](examples/vscode-copilot/mcp-config.json) | Use the Copilot user file `~/.copilot/mcp-config.json` (or `$COPILOT_HOME/mcp-config.json` if set). [Docs](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) |
+| VS Code with editor-managed MCP | [mcp.json](examples/vscode/mcp.json) | Use `.vscode/mcp.json` when the editor uses the `servers` format. Enter your key at the masked prompt when you start `nexus`. [Docs](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) |
+| Visual Studio with GitHub Copilot | [mcp.json](examples/github-copilot/mcp.json) | Merge into `%USERPROFILE%\.mcp.json`, then enable the Nexus tools in Copilot Agent mode. [Docs](https://docs.github.com/en/copilot/how-tos/copilot-in-your-ide/customize-copilot/extend-copilot-with-tools-and-context/set-up-the-github-mcp-server?tool=visualstudio) |
+| JetBrains IDEs with GitHub Copilot | [mcp.json](examples/github-copilot/mcp.json) | In IntelliJ IDEA, PyCharm, WebStorm, Rider, CLion, GoLand, PhpStorm, RubyMine or another supported JetBrains IDE, open Copilot Chat → Agent → Configure your MCP server → Add MCP Tools. [Docs](https://docs.github.com/en/copilot/how-tos/copilot-in-your-ide/customize-copilot/extend-copilot-with-tools-and-context/extend-copilot-chat-with-mcp?tool=jetbrains) |
+| Xcode with GitHub Copilot | [mcp.json](examples/github-copilot/mcp.json) | Open the GitHub Copilot for Xcode settings → MCP → Edit Config. [Docs](https://docs.github.com/en/copilot/how-tos/copilot-in-your-ide/customize-copilot/extend-copilot-with-tools-and-context/extend-copilot-chat-with-mcp?tool=xcode) |
+| Eclipse with GitHub Copilot | [mcp.json](examples/github-copilot/mcp.json) | Open Preferences → GitHub Copilot → MCP → Server Configurations. [Docs](https://docs.github.com/en/copilot/how-tos/copilot-in-your-ide/customize-copilot/extend-copilot-with-tools-and-context/extend-copilot-chat-with-mcp?tool=eclipse) |
+| Android Studio with Gemini | [mcp.json](examples/android-studio/mcp.json) | Open Settings → Tools → AI → MCP Servers → Add via JSON. [Docs](https://developer.android.com/studio/gemini/add-mcp-server) |
+| Cursor | [mcp.json](examples/cursor/mcp.json) | Use `~/.cursor/mcp.json` for your user, or `.cursor/mcp.json` for one project. [Docs](https://cursor.com/docs/mcp) |
+| Zed | [settings.json](examples/zed/settings.json) | Run `zed: open settings file` and merge the `context_servers` entry. Open Settings → AI → MCP Servers to check the connection. [Docs](https://zed.dev/docs/ai/mcp) |
+| ZCode | [config.json](examples/zcode/config.json) | Merge `mcp.servers.nexus` into `~/.zcode/cli/config.json`, then open Settings → MCP Servers. [Docs](https://zcode.z.ai/en/docs/mcp-services) |
+| Windsurf with Cascade | [mcp_config.json](examples/antigravity/mcp_config.json) | In versions using Cascade, open `~/.codeium/windsurf/mcp_config.json`. This format uses `serverUrl`. [Docs](https://developers.part3.io/docs/mcp/setup/windsurf/) |
+| Devin Desktop with Devin Local | [mcp_config.json](examples/devin/mcp_config.json) | Use `~/.config/devin/mcp_config.json`, then open Customize → MCPs → This computer. [Docs](https://docs.devin.ai/cli/extensibility/mcp/configuration) |
+| Google Antigravity IDE | [mcp_config.json](examples/antigravity/mcp_config.json) | In the agent panel open … → MCP Servers → Manage MCP Servers → View raw config. [Docs](https://antigravity.google/docs/ide/mcp) |
+| Kiro IDE | [mcp.json](examples/kiro/mcp.json) | Run `Kiro: Open user MCP config (JSON)` to edit `~/.kiro/settings/mcp.json`. [Docs](https://kiro.dev/docs/mcp/configuration/) |
+| TRAE IDE | [mcp.json](examples/trae/mcp.json) | Open Settings → MCP → Add → Create Manually and paste the server configuration. [Docs](https://docs.trae.cn/ide_add-mcp-servers) |
+| Neovim with MCPHub.nvim | [mcp.json](examples/kiro/mcp.json) | Merge the server entry into `~/.config/mcphub/servers.json`. MCPHub and Kiro accept the same example. [Docs](https://ravitemer.github.io/mcphub.nvim/) |
+| Claude Code extension (VS Code or JetBrains) | [.mcp.json](examples/claude-code/.mcp.json) | Use `.mcp.json` at the project root and open `/mcp` in Claude Code to check the connection. [Docs](https://code.claude.com/docs/en/mcp) |
+| Codex IDE extension | [config.toml](examples/codex/config.toml) | Add the `[mcp_servers.nexus]` table to `~/.codex/config.toml`. Set `MCP_API_KEY` to the raw key. [Docs](https://developers.openai.com/codex/mcp/) |
+| Cline extension | [cline_mcp_settings.json](examples/cline/cline_mcp_settings.json) | In the Cline panel open MCP Servers → Configure → Configure MCP Servers. [Docs](https://docs.cline.bot/mcp/mcp-overview) |
+
+After saving, enable or reload `nexus` in the assistant's MCP settings. Open the tool list and look for `get_balance`. If you receive HTTP `401`, check the key and its `Bearer ` prefix.
 
 ### Supported database
 

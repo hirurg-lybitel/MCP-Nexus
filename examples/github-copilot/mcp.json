@@ -1,0 +1,12 @@
+{
+  "servers": {
+    "nexus": {
+      "url": "https://nexus.gdmn.app/mcp",
+      "requestInit": {
+        "headers": {
+          "Authorization": "Bearer YOUR_NEXUS_KEY"
+        }
+      }
+    }
+  }
+}

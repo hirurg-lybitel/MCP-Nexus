@@ -6,7 +6,7 @@ SDK `@modelcontextprotocol/server` 2.4, протоколы 2026-07-28 и 2025 (s
 
 ## Подключение к опубликованному серверу
 
-MCP-клиент подключается к `https://nexus.gdmn.app/mcp` с заголовком `Authorization: Bearer <ключ>`. В [веб-чате](https://nexus.gdmn.app/chat) введите тот же ключ на странице входа. Для публичного домена используется общедоверенный TLS-сертификат. [Пример mcp.json для Cursor](../../examples/cursor/mcp.json)
+MCP-клиент подключается к `https://nexus.gdmn.app/mcp` с заголовком `Authorization: Bearer <ключ>`. В [веб-чате](https://nexus.gdmn.app/chat) введите тот же ключ на странице входа. Для публичного домена используется общедоверенный TLS-сертификат. [Примеры подключения для IDE и расширений](../../README.md#ide-connection-examples)
 
 ## Запуск
 

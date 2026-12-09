@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "nexus": {
+      "url": "https://nexus.gdmn.app/mcp",
+      "transport": "http",
+      "headers": {
+        "Authorization": "Bearer YOUR_NEXUS_KEY"
+      }
+    }
+  }
+}

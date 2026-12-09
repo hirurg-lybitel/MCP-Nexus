@@ -1,0 +1,19 @@
+{
+  "servers": {
+    "nexus": {
+      "type": "http",
+      "url": "https://nexus.gdmn.app/mcp",
+      "headers": {
+        "Authorization": "Bearer ${input:nexus-key}"
+      }
+    }
+  },
+  "inputs": [
+    {
+      "id": "nexus-key",
+      "type": "promptString",
+      "description": "Nexus access key",
+      "password": true
+    }
+  ]
+}
