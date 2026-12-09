@@ -2,11 +2,13 @@
 
 import dynamic from 'next/dynamic';
 import { useMemo } from 'react';
-import { RotateCcw } from 'lucide-react';
+import { ChartBar, ChartColumn, ChartColumnStacked, ChartLine, ChartPie, ChartScatter, RotateCcw } from 'lucide-react';
+import SelectField from './basic/SelectField';
 import { useTranslations } from '@/lib/i18n/use-translations';
 import { chartPoints, chartTypes, resolveChartSelection, supportsDonut, type ChartProfile, type ChartSelection, type ChartType } from '@/lib/chat/table-chart-detect';
 
 const ResultChart = dynamic(() => import('./ResultChart'), { ssr: false });
+const chartIcons = { bar: ChartBar, column: ChartColumn, stacked: ChartColumnStacked, line: ChartLine, scatter: ChartScatter, donut: ChartPie };
 
 interface Props {
   profile: ChartProfile;
@@ -48,28 +50,26 @@ export default function TableChartView({ profile, choice, onChange, rows }: Prop
   return (
     <div className="chart-workbench">
       <div className="chart-fields">
-        <label>{t('chart.type')}
-          <select value={type} onChange={event => changeType(event.target.value as ChartType)}>
-            {chartTypes.map(kind => <option key={kind} value={kind}>{t('chart.' + kind)}</option>)}
-          </select>
-        </label>
-        <label>{axisLabel}
-          <select value={dimension ?? ''} onChange={event => onChange(resolveChartSelection(profile, { ...selection, dimension: event.target.value || null }))}>
-            <option value="">{t('chart.rowIndex')}</option>
-            {profile.fields.filter(field => numeric.some(measure => measure.key !== field.key)).map(field =>
-              <option key={field.key} value={field.key}>{field.label}</option>)}
-          </select>
-        </label>
+        <SelectField label={t('chart.type')} value={type} onChange={changeType}
+          options={chartTypes.map(kind => {
+            const Icon = chartIcons[kind];
+            return { value: kind, label: t('chart.' + kind), icon: <Icon size={16} aria-hidden /> };
+          })} />
+        <SelectField label={axisLabel} value={dimension ?? ''}
+          onChange={key => onChange(resolveChartSelection(profile, { ...selection, dimension: key || null }))}
+          options={[
+            { value: '', label: t('chart.rowIndex') },
+            ...profile.fields.filter(field => numeric.some(measure => measure.key !== field.key))
+              .map(field => ({ value: field.key, label: field.label })),
+          ]} />
         <button type="button" className="chart-reset" disabled={!choice} onClick={() => onChange(null)}>
           <RotateCcw size={14} aria-hidden />{t('chart.auto')}
         </button>
       </div>
       {donut ? (
-        <label className="chart-single-measure">{valueLabel}
-          <select value={measures[0]} onChange={event => onChange({ ...selection, measures: [event.target.value] })}>
-            {available.map(field => <option key={field.key} value={field.key}>{field.label}</option>)}
-          </select>
-        </label>
+        <SelectField label={valueLabel} value={measures[0]!}
+          onChange={key => onChange({ ...selection, measures: [key] })}
+          options={available.map(field => ({ value: field.key, label: field.label }))} />
       ) : (
         <fieldset className="chart-measures">
           <legend>{valueLabel}</legend>

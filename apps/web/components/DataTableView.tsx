@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { createPortal } from 'react-dom';
 import {
   ArrowDown,
@@ -16,7 +17,6 @@ import {
 } from 'lucide-react';
 import TableQueryChip from './TableQueryChip';
 import ResultActions from './ResultActions';
-import TableChartView from './TableChartView';
 import TableCellValue from './TableCellValue';
 import TableResultOverlay from './TableResultOverlay';
 import { detectChartSpec, type ChartSelection } from '@/lib/chat/table-chart-detect';
@@ -50,6 +50,8 @@ interface DataTableViewProps {
   messageId?: string;
   variant?: 'inline' | 'pinned';
 }
+
+const TableChartView = dynamic(() => import('./TableChartView'));
 
 /** At or below this count, columns share the full container width. */
 const STRETCH_COLUMNS_THRESHOLD = 8;

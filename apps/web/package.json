@@ -16,6 +16,7 @@
   "dependencies": {
     "@mcp-nexus/db-firebird": "workspace:*",
     "@modelcontextprotocol/sdk": "^1.29.0",
+    "@radix-ui/react-select": "^2.4.4",
     "echarts": "^6.1.0",
     "express": "^5.2.1",
     "express-rate-limit": "^8.5.2",
