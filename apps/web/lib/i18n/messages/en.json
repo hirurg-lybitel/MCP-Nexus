@@ -13,6 +13,7 @@
     "description": "Choose the interface language, chat reply language, and default slash-command prompts."
   },
   "chat": {
+    "savedReportReceipt": "{{name}} (ID {{id}}), {{kind}}. Source {{source}}. Period {{begin}} to {{end}}. Rows shown: {{count}}.",
     "journalPeriodTotals": "**Account {{account}} · {{begin}} – {{end}}**\n\nPeriod turnover in national currency. Debit **{{debit}}**, credit **{{credit}}**, net (debit minus credit) **{{net}}**.",
     "setupTitle": "Connect chat",
     "mcpReady": "MCP tools connected",

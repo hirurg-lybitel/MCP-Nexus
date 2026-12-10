@@ -110,3 +110,16 @@ describe('resolveAnalyticsFieldForAccounts', () => {
     if (!res.ok) assert.equal(res.code, 'AMBIGUOUS_ANALYTICS_FIELD');
   });
 });
+
+it('resolves the contact directory on the entry field when the account also has a contract', async () => {
+  const rows = [
+    { FIELDNAME: 'USR$BUYER', LNAME: 'Клиент', REFTABLE: 'GD_CONTACT', REFLISTFIELD: 'NAME' },
+    { FIELDNAME: 'USR$ORDER', LNAME: 'Договор', REFTABLE: 'GD_DOCUMENT', REFLISTFIELD: 'NUMBER' },
+  ];
+  const db = { executeSql: { run: async (sql: string) => ({ rows: sql.includes('ac_accanalyticsext') ? rows
+    : rows.filter(row => sql.includes(row.FIELDNAME)) }) } };
+  const contact = await resolveAnalyticsFieldForAccounts(db, [1], undefined, 'counterparty');
+  assert.ok(contact.ok && contact.meta.fieldName === 'USR$BUYER');
+  const contract = await resolveAnalyticsFieldForAccounts(db, [1], 'USR$ORDER', 'counterparty');
+  assert.ok(!contract.ok && contract.code === 'ANALYTICS_DIMENSION_MISMATCH');
+});

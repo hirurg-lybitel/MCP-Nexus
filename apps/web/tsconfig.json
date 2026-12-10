@@ -27,9 +27,6 @@
       "@/*": [
         "./*"
       ],
-      "@mcp-nexus/db-firebird": [
-        "../../packages/db-firebird/src/index.ts"
-      ],
       "@mcp-nexus/db-firebird/query-result-summary": [
         "../../packages/db-firebird/src/domain/query-result-summary.ts"
       ],

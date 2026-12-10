@@ -5,6 +5,7 @@ import { registerFirebirdPrompts } from './prompts/firebird.js';
 import { registerAccountCardTool } from './tools/account-card.js';
 import { registerAccountReviewTool } from './tools/account-review.js';
 import { registerAnalyticsBalanceTool } from './tools/analytics-balance.js';
+import { registerOverdueSnapshotTool } from './tools/overdue-snapshot.js';
 import { registerAnalyticsTurnoversTool } from './tools/analytics-turnovers.js';
 import {
   registerAccountSaldoTool,
@@ -57,6 +58,7 @@ export function createServer(): McpServer {
   registerBalanceTool(server);
   registerAccountSaldoTool(server);
   registerAnalyticsBalanceTool(server);
+  registerOverdueSnapshotTool(server);
   registerAnalyticsTurnoversTool(server);
   registerAccountCardTool(server);
   registerAccountReviewTool(server);

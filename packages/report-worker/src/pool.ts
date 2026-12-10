@@ -50,6 +50,7 @@ function portFromBaseUrl(baseUrl: string): number {
 export class WorkerPool {
   private readonly slots: WorkerSlot[];
   private readonly queue: QueueWaiter[] = [];
+  private wakeTimer?: ReturnType<typeof setTimeout>;
   private readonly token: string;
   private readonly requestTimeoutMs: number;
   private readonly queueTimeoutMs: number;
@@ -113,7 +114,14 @@ export class WorkerPool {
     path: string,
     query: Record<string, string>
   ): Promise<unknown> {
-    const slot = await this.acquire();
+    const started = this.now();
+    const slot = await this.acquire().catch(error => {
+      if (query.requestId && /^[a-f0-9-]{36}$/i.test(query.requestId)) {
+        console.error('[report-worker]', JSON.stringify({ requestId: query.requestId, queueMs: this.now() - started, status: 'queue_timeout' }));
+      }
+      throw error;
+    });
+    const acquired = this.now();
     try {
       return await this.fetchJson(slot, path, query);
     } catch (error) {
@@ -132,13 +140,17 @@ export class WorkerPool {
       }
       throw error;
     } finally {
+      if (query.requestId && /^[a-f0-9-]{36}$/i.test(query.requestId)) {
+        console.error('[report-worker]', JSON.stringify({ requestId: query.requestId, slot: slot.id,
+          queueMs: acquired - started, executionMs: this.now() - acquired, unavailable: slot.unhealthyUntil > this.now() }));
+      }
       this.release(slot);
     }
   }
 
   private async acquire(): Promise<WorkerSlot> {
     const free = this.pickFree();
-    if (free) {
+    if (free && !this.queue.length) {
       free.busy = true;
       return free;
     }
@@ -147,6 +159,7 @@ export class WorkerPool {
       const timer = setTimeout(() => {
         const idx = this.queue.findIndex((w) => w.resolve === resolve);
         if (idx >= 0) this.queue.splice(idx, 1);
+        this.dispatch();
         reject(
           new ReportWorkerError(
             `Worker queue timeout after ${this.queueTimeoutMs}ms (${this.slots.length} slots)`,
@@ -156,22 +169,31 @@ export class WorkerPool {
       }, this.queueTimeoutMs);
 
       this.queue.push({ resolve, reject, timer });
+      this.dispatch();
     });
   }
 
   private release(slot: WorkerSlot): void {
     slot.busy = false;
-    const next = this.queue.shift();
-    if (!next) return;
-    clearTimeout(next.timer);
-    const free = this.pickFree();
-    if (!free) {
-      // Should not happen — we just freed a slot; re-queue waiter.
-      this.queue.unshift(next);
-      return;
+    this.dispatch();
+  }
+
+  private dispatch(): void {
+    clearTimeout(this.wakeTimer);
+    while (this.queue.length) {
+      const free = this.pickFree();
+      if (!free) {
+        const earliest = Math.min(...this.slots.filter(slot => !slot.busy).map(slot => slot.unhealthyUntil));
+        if (Number.isFinite(earliest)) {
+          this.wakeTimer = setTimeout(() => this.dispatch(), Math.max(1, earliest - this.now()));
+        }
+        return;
+      }
+      const waiter = this.queue.shift()!;
+      clearTimeout(waiter.timer);
+      free.busy = true;
+      waiter.resolve(free);
     }
-    free.busy = true;
-    next.resolve(free);
   }
 
   private pickFree(): WorkerSlot | undefined {

@@ -142,3 +142,28 @@ describe('WorkerPool', () => {
     assert.ok((pool.getSlots()[0]?.unhealthyUntil ?? 0) > Date.now());
   });
 });
+
+it('a queued request keeps its deadline when the released worker is quarantined', async () => {
+  const pool = new WorkerPool({ urls: ['http://localhost:9080'], token: 't',
+    queueTimeoutMs: 40, requestTimeoutMs: 10, unhealthyMs: 100,
+    fetchImpl: async () => { throw new TypeError('worker offline'); } });
+  const first = pool.request('/mcp/x', {});
+  const second = pool.request('/mcp/y', {});
+  await assert.rejects(first);
+  await assert.rejects(second, (err: unknown) => err instanceof ReportWorkerError && err.code === 'WORKER_QUEUE_TIMEOUT');
+});
+
+it('wakes queued callers when an idle quarantined worker recovers', async () => {
+  let attempts = 0;
+  const pool = new WorkerPool({ urls: ['http://localhost:9080'], token: 't',
+    queueTimeoutMs: 1000, requestTimeoutMs: 1000, unhealthyMs: 15,
+    fetchImpl: async () => {
+      if (++attempts === 1) throw new TypeError('offline');
+      return jsonResponse({ ok: true, rows: [] });
+    } });
+  const first = pool.request('/mcp/x', {});
+  const second = pool.request('/mcp/y', {});
+  await assert.rejects(first);
+  await second;
+  assert.equal(attempts, 2);
+});

@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
 import { resolveActiveChart } from '../lib/active-chart.js';
+import { loadAccountNameIndex } from '../lib/account-names.js';
 import { resolveAnalyticsField } from '../lib/analytics-field.js';
 import { compareAnalyticsTurnoversSql, type TurnoverScope } from '../lib/analytics-turnovers.js';
 import { discoverCostArticleFields } from '../lib/cost-article-field.js';
@@ -23,8 +24,9 @@ const periodSchema = z.object({
 });
 
 const inputSchema = z.object({
-  accountKeys: z.array(accountKeyParam).min(1).max(100)
-    .describe('Accounts from the active chart. Include relevant sibling branches found by account name.'),
+  accountKeys: z.array(accountKeyParam).min(1).max(100).optional()
+    .describe('Explicitly selected accounts from the active chart. Use a preset instead for the main production ledger.'),
+  preset: z.literal('main_production').optional().describe('Resolve the balance-sheet main production account including its children. For general production cost rankings use this scope first; analyze explicitly requested overhead or other branches separately.'),
   baseline: periodSchema.describe('Earlier or reference period'),
   comparison: periodSchema.describe('Period to compare against the baseline'),
   side: z.enum(['debit', 'credit']).describe('Entry side. Use debit for production costs.'),
@@ -47,6 +49,7 @@ const outputSchema = z.object({
   ...companyOutputFields,
   companyKey: z.number().optional(),
   accountKeys: z.array(z.number()).optional(),
+  accountLabels: z.array(z.string()).optional(),
   baseline: periodSchema.optional(),
   comparison: periodSchema.optional(),
   fieldName: z.string().optional(),
@@ -104,7 +107,18 @@ export function registerAnalyticsTurnoversTool(server: McpServer): void {
       const chart = await resolveActiveChart(db, company.companyKey);
       if (!chart.ok) return toolFailure(chart.code, chart.message);
 
-      const roots = [...new Set(args.accountKeys)];
+      const index = await loadAccountNameIndex(db, chart.accountKey);
+      let roots = [...new Set(args.accountKeys)];
+      if (args.preset) {
+        if (roots.length) return toolFailure('AMBIGUOUS_SCOPE', 'Choose either a preset or explicit accounts');
+        const matches = [...index.byId.entries()].filter(([, account]) => !account.offbalance &&
+          /^(?:основное производство|main production|work in progress)$/iu.test(account.name.trim()));
+        roots = matches.filter(([id, account]) => !matches.some(([otherId, other]) => id !== otherId &&
+          other.left != null && other.right != null && account.left != null && account.right != null &&
+          other.left <= account.left && other.right >= account.right)).map(([id]) => id);
+        if (roots.length !== 1) return toolFailure('ACCOUNT_SCOPE_REQUIRED', 'Resolve the main production account in the active chart');
+      }
+      if (!roots.length) return toolFailure('ACCOUNT_SCOPE_REQUIRED', 'Supply accountKeys or preset');
       const withSubAccounts = args.withSubAccounts ?? true;
       const accounts = await db.executeSql.run(`
 SELECT DISTINCT root.id AS ROOT_ID, a.id AS ACCOUNT_ID
@@ -183,6 +197,7 @@ FROM "${refTable}" t WHERE t.id IN (${ids.join(', ')})
         companyName: company.companyName,
         companyScope: company.companyScope,
         accountKeys: roots,
+        accountLabels: roots.map(id => { const account = index.byId.get(id)!; return account.alias + ' ' + account.name; }),
         baseline: scope.baseline,
         comparison: scope.comparison,
         appliedFilters: { side: scope.side, includeInternal: scope.includeInternal,

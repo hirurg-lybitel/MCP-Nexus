@@ -1,5 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
+import { customerSettlementBasis, customerSettlementFlows, groupCorrespondence, resolveCorrespondentGroups } from '../lib/correspondence-totals.js';
 import { resolveAccountKey } from '../lib/account-key.js';
 import {
   loadAccountNameIndex,
@@ -30,6 +31,10 @@ const inputSchema = z.object({
   includeInternal: includeInternalParam,
   allHoldingCompanies: allHoldingCompaniesParam,
   withSubAccounts: withSubAccountsParam,
+  correspondentGroups: z.array(z.object({
+    label: z.string().trim().min(1).max(100),
+    accountKeys: z.array(accountKeyParam).min(1).max(30),
+  })).max(12).optional().describe('Totals over complete correspondent branches in each period. For customer sales vs payments use separate sales-revenue and cash/bank groups resolved in the active chart. For profit closing use the retained earnings branch.'),
   groupBy: z
     .enum(['ENTRYDATE', 'MONTH', 'NONE'])
     .optional()
@@ -204,7 +209,7 @@ export function registerJournalOrderTool(server: McpServer): void {
       title: 'Journal-order (журнал-ордер)',
       description:
         'Journal-order view for one account and period: rows grouped by date/month with turnover and correspondence breakdown. ' +
-        'Use for an explicitly requested journal/order or correspondence breakdown. For a comparison of account turnovers use get_trial_balance. For revenue, taxes, costs and financial result use get_account_analysis. ' +
+        'For customer sales vs payments use groupBy=MONTH. Read each row.customerSettlements.salesNcu and paymentsNcu from the full active chart branches. Use for an explicitly requested journal/order or correspondence breakdown. For a comparison of account turnovers use get_trial_balance. For revenue, taxes, costs and financial result use get_account_analysis. ' +
         'Use groupBy=MONTH for monthly rows. For any grouping, periodTotals gives exact debit, credit and net debit for the full selected period. Use topDebit/topCredit for leading counterparts. ' +
         'Resolve accountKey via find_account. Omit companyKey when unnamed; when named, use find_counterparty — never invent. ' +
         'Do not rebuild with run_sql.',
@@ -272,7 +277,17 @@ export function registerJournalOrderTool(server: McpServer): void {
           nameIndex = await loadAccountNameIndex(db, chart.accountKey);
         }
 
-        const rows = pivotJournal(lines, groupBy, nameIndex, account.alias);
+        const journal = pivotJournal(lines, groupBy, nameIndex, account.alias);
+        if (args.correspondentGroups?.some(group => group.accountKeys.some(key => !nameIndex.byId.has(key)))) {
+          return toolFailure('ACCOUNT_NOT_FOUND', 'A correspondent account is outside the active chart.');
+        }
+        const groups = resolveCorrespondentGroups(nameIndex, args.correspondentGroups ?? []);
+        const settlementBasis = customerSettlementBasis(nameIndex, account.accountKey);
+        const rows = journal.map(row => ({
+          ...row,
+          ...(groups.length ? { correspondentTotals: groupCorrespondence(row.correspondence, groups) } : {}),
+          ...(settlementBasis ? { customerSettlements: customerSettlementFlows(row.correspondence, settlementBasis) } : {}),
+        }));
         return toolSuccess({
           source: 'ac_entry_journal',
           companyKey: params.companyKey,

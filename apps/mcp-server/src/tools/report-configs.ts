@@ -45,6 +45,7 @@ const listOutput = z.object({
 });
 
 const runInput = z.object({
+  requestId: z.uuid().optional(),
   configId: z
     .number()
     .int()
@@ -216,6 +217,7 @@ WHERE id = ${args.configId}`);
 
         const client = new ReportWorkerClient(config);
         const raw = (await client.runReportConfig({
+          requestId: args.requestId ?? crypto.randomUUID(),
           configId: args.configId,
           companyKey: company.companyKey,
           dateBegin: args.dateBegin,

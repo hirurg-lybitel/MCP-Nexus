@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { JOURNAL_TOTALS_MARKER, journalPeriodSummary, renderJournalTotals } from './journal-period-summary';
+import { JOURNAL_TOTALS_MARKER, collectReportAmounts, journalPeriodSummary, renderJournalTotals } from './journal-period-summary';
 
 const report = {
   companyName: 'Broiler', accountAlias: '51', dateBegin: '2026-01-01', dateEnd: '2026-06-30',
@@ -25,4 +25,17 @@ it('preserves decimals above the safe integer range and never infers missing tot
   assert.equal(journalPeriodSummary(JSON.stringify({ rows: report.rows }), 'ru'), undefined);
   assert.equal(journalPeriodSummary(JSON.stringify({ ...report, error: 'failed' }), 'ru'), undefined);
   assert.equal(renderJournalTotals('Another report', new Set()), 'Another report');
+});
+
+it('preserves independent findings when the model omits the marker', () => {
+  const answer = renderJournalTotals('Уточнить срок у покупателя.\n\nВсего списано 789,30 BYN.', new Set(['Итог из отчёта']));
+  assert.equal(answer, 'Уточнить срок у покупателя.\n\nИтог из отчёта');
+});
+
+it('retains independently sourced bank findings on missing-marker fallback', () => {
+  const amounts = new Set<string>();
+  collectReportAmounts('{"rows":[{"ncuDebit":"39973156.26","accountKey":99}]}', amounts);
+  const findings = 'Поступления от покупателей — 39 973 156,26 BYN.';
+  assert.equal(renderJournalTotals(findings + '\n\nВсего поступило 12 345,67 BYN.', new Set(['Итог из журнала']), amounts),
+    findings + '\n\nИтог из журнала');
 });

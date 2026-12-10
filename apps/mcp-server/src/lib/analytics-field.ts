@@ -113,6 +113,7 @@ ORDER BY
 }
 
 export type AccountAnalyticsField = {
+  refTable?: string;
   fieldName: string;
   fieldLabel: string;
 };
@@ -129,9 +130,13 @@ export async function listAccountAnalyticsFields(
   const result = await db.executeSql.run(`
 SELECT DISTINCT
   TRIM(arf.fieldname) AS fieldname,
-  TRIM(arf.lname) AS lname
+  TRIM(arf.lname) AS lname,
+  TRIM(af.reftable) AS reftable
 FROM ac_accanalyticsext x
 JOIN at_relation_fields arf ON arf.id = x.valuekey
+LEFT JOIN at_relation_fields entryfield ON TRIM(entryfield.relationname) = 'AC_ENTRY'
+  AND TRIM(entryfield.fieldname) = TRIM(arf.fieldname)
+LEFT JOIN at_fields af ON TRIM(af.fieldname) = TRIM(entryfield.fieldsource)
 WHERE x.accountkey IN (${accountKeys.join(',')})
   AND UPPER(TRIM(arf.fieldname)) STARTING WITH 'USR$'
 ORDER BY 1`);
@@ -143,7 +148,9 @@ ORDER BY 1`);
     const fieldName = asString(r, 'fieldname', 'FIELDNAME').toUpperCase();
     if (!fieldName || !isSafeIdent(fieldName) || seen.has(fieldName)) continue;
     seen.add(fieldName);
+    const refTable = asString(r, 'reftable').toUpperCase();
     out.push({
+      ...(refTable ? { refTable } : {}),
       fieldName,
       fieldLabel: asString(r, 'lname', 'LNAME') || fieldName,
     });
@@ -159,7 +166,8 @@ ORDER BY 1`);
 export async function resolveAnalyticsFieldForAccounts(
   db: SqlDb,
   accountKeys: number[],
-  fieldNameRaw: string | undefined
+  fieldNameRaw: string | undefined,
+  dimension?: 'counterparty'
 ): Promise<
   | { ok: true; meta: AnalyticsFieldMeta; availableFields: AccountAnalyticsField[] }
   | { ok: false; code: string; message: string; availableFields?: AccountAnalyticsField[] }
@@ -169,6 +177,9 @@ export async function resolveAnalyticsFieldForAccounts(
   if (fieldNameRaw && fieldNameRaw.trim()) {
     const resolved = await resolveAnalyticsField(db, fieldNameRaw);
     if (!resolved.ok) return resolved;
+    if (dimension === 'counterparty' && resolved.meta.refTable !== 'GD_CONTACT') {
+      return { ok: false, code: 'ANALYTICS_DIMENSION_MISMATCH', message: 'This field does not reference the counterparty directory.', availableFields };
+    }
     return { ok: true, meta: resolved.meta, availableFields };
   }
 
@@ -182,7 +193,13 @@ export async function resolveAnalyticsFieldForAccounts(
     };
   }
 
-  if (availableFields.length > 1) {
+  const candidates = dimension === 'counterparty'
+    ? availableFields.filter(field => field.refTable === 'GD_CONTACT')
+    : availableFields;
+  if (!candidates.length) {
+    return { ok: false, code: 'NO_ANALYTICS_FIELD', message: 'No attached field references the counterparty directory.', availableFields };
+  }
+  if (candidates.length > 1) {
     const list = availableFields
       .map((f) => `${f.fieldName} (${f.fieldLabel})`)
       .join(', ');
@@ -194,7 +211,7 @@ export async function resolveAnalyticsFieldForAccounts(
     };
   }
 
-  const only = availableFields[0]!;
+  const only = candidates[0]!;
   const resolved = await resolveAnalyticsField(db, only.fieldName);
   if (!resolved.ok) return { ...resolved, availableFields };
   return { ok: true, meta: resolved.meta, availableFields };

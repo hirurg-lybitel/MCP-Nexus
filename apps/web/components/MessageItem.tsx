@@ -1,7 +1,7 @@
 'use client';
 
 import { TODO_MESSAGE_ID } from "@/constants";
-import type { ExecutionStep, Message } from "@/types";
+import type { ExecutionStep, Message, TableDisplayData } from "@/types";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import DataTableView from "./DataTableView";
@@ -23,7 +23,7 @@ import Button from './basic/Button';
 interface MessageItemProps {
   message: Message;
   /** Hide GFM tables when data was already shown via present_query_result. */
-  stripMarkdownTables?: boolean;
+  presentedTables?: TableDisplayData[];
   onSuggestFollowUp?: (text: string) => void;
   onRetry?: () => void;
   retryDisabled: boolean;
@@ -57,7 +57,7 @@ function readLegacyPlanSteps(content: string): ExecutionStep[] {
 
 export default function MessageItem({
   message,
-  stripMarkdownTables: stripTables = false,
+  presentedTables = [],
   onSuggestFollowUp,
   onRetry,
   retryDisabled,
@@ -83,8 +83,8 @@ export default function MessageItem({
   const isToolPanel = Boolean(message.toolName);
   const isLegacyPlan = message.id === TODO_MESSAGE_ID;
   const markdownContent =
-    stripTables && message.content.trim()
-      ? stripMarkdownTables(message.content, locale)
+    presentedTables.length && message.content.trim()
+      ? stripMarkdownTables(message.content, locale, presentedTables)
       : message.content;
   const hasBody =
     Boolean(message.tableData) ||

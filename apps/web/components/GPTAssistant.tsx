@@ -37,12 +37,13 @@ import PromptArgsModal from './PromptArgsModal';
 import { McpPrompt } from '@/lib/mcp/client';
 import { parseQueryPlanFromToolResult } from '@/lib/chat/parse-query-plan';
 import { FinalSqlResult, isSqlQueryTool, parseTableFromToolResult } from '@/lib/chat/parse-tool-table';
-import { parseAccountingToolTable } from '@/lib/chat/parse-accounting-table';
-import { stripMarkdownTables } from '@/lib/chat/strip-markdown-tables';
-import { JOURNAL_TOTALS_INSTRUCTION, JOURNAL_TOTALS_MARKER, journalPeriodSummary, renderJournalTotals } from '@/lib/chat/journal-period-summary';
+import { accountingReportViews } from '@/lib/chat/parse-accounting-table';
+import { JOURNAL_TOTALS_INSTRUCTION, JOURNAL_TOTALS_MARKER, collectReportAmounts, journalPeriodSummary, renderJournalTotals } from '@/lib/chat/journal-period-summary';
 import { buildSystemPrompt, SQL_RESULT_EXPLANATION } from '@/lib/chat/system-prompt';
 import { TurnUsageAccumulator } from '@/lib/chat/turn-usage';
 import { projectToolResultForModel } from '@/lib/agent/agent-tool-projector';
+import { reportRequirements } from '@/lib/chat/report-intent';
+import { SavedReportSelection } from '@/lib/chat/saved-report-turn';
 import { toolResultPayload } from '@/lib/chat/tool-result-payload';
 import { sanitizeToolResultForUi } from '@/lib/chat/tool-result-ui-sanitize';
 import { estimateToolTokens } from '@/lib/chat/tool-tokens';
@@ -292,42 +293,6 @@ export default function GPTAssistant({ active }: { active: boolean }) {
     }
   }
 
-  function extractMcpText(response: unknown): string | null {
-    if (!response || typeof response !== 'object') {
-      return null;
-    }
-
-    const record = response as Record<string, unknown>;
-    const content = record.content;
-    if (!Array.isArray(content)) {
-      return null;
-    }
-
-    const parts = content
-      .map((item) => {
-        if (!item || typeof item !== 'object') {
-          return null;
-        }
-        const itemRecord = item as Record<string, unknown>;
-        if (itemRecord.type === 'text') {
-          return typeof itemRecord.text === 'string' ? itemRecord.text : null;
-        }
-        if (itemRecord.type === 'resource') {
-          const resource = itemRecord.resource as
-            | Record<string, unknown>
-            | undefined;
-          if (resource && typeof resource.text === 'string') {
-            return resource.text;
-          }
-        }
-        return null;
-      })
-      .filter(
-        (part): part is string => typeof part === 'string' && part.length > 0
-      );
-
-    return parts.length > 0 ? parts.join('\n') : null;
-  }
 
   async function processTool(
     toolName: string,
@@ -371,12 +336,6 @@ export default function GPTAssistant({ active }: { active: boolean }) {
 
       if (typeof response === 'string') {
         return response;
-      }
-
-      const resRecord = response as Record<string, unknown>;
-      if (resRecord.isError) {
-        const errorText = extractMcpText(response);
-        throw new Error(errorText ?? 'unknown');
       }
 
       return toolResultPayload(response);
@@ -449,24 +408,37 @@ export default function GPTAssistant({ active }: { active: boolean }) {
       const conversation: ChatCompletionMessageParam[] = [
         {
           role: 'system',
-          content: buildSystemPrompt({ userContext: domainContext, locale, serverInstructions: mcpInstructions }),
+          content: buildSystemPrompt({ userContext: domainContext, locale, serverInstructions: mcpInstructions })
+            + '\nToday in the user’s calendar: ' + new Intl.DateTimeFormat('sv-SE').format(new Date())
+            + '. For an undated current balance use the returned dataCutoff if present, otherwise today. A previous month end is a different request.',
         },
         ...earlier.filter((message) => !message.isUiMessage && !message.turnStatus)
           .map(({ role, content }) => ({ role, content })),
         { role: 'user', content: userMessage.content },
       ];
-      let tablePresented = false;
       const finalSql = new FinalSqlResult();
       const journalSummaries = new Set<string>();
+      const reportAmounts = new Set<string>();
       const toolsForTurn = selectMcpToolsForQuestion(userMessage.content, mcpTools);
 
-      async function requestChoice(finalOnly = false) {
+      const reportSelection = new SavedReportSelection(userMessage.content);
+      const reportAttempts = new Map<string, string>();
+      const requiredReports = reportRequirements(userMessage.content).filter(rule => toolsForTurn.some(tool => tool.function.name === rule.name));
+      const requestedReports = new Set<string>();
+      let workerUnavailable = false;
+      const reportsShown: string[] = [];
+      let toolFailed = false;
+
+      async function requestChoice(finalOnly = false, requiredTool?: string) {
         const messages = [...conversation];
+        for (const rule of requiredReports) messages.push({ role: 'system', content: rule.instruction });
         if (finalSql.hasRows()) messages.push({ role: 'system', content: SQL_RESULT_EXPLANATION });
+        if (reportsShown.length) messages.push({ role: 'system', content: 'The full saved report is already displayed, with its title and all returned rows. Do not present a sample as a second report. Describe the actual report and row count.' });
         if (journalSummaries.size) messages.push({ role: 'system', content: JOURNAL_TOTALS_INSTRUCTION });
         const request: ChatCompletionCreateParamsBase = {
           ...GPT_MODEL_GENERAL,
-          tools: finalOnly ? undefined : [...GptFunctions, ...toolsForTurn],
+          tools: finalOnly ? undefined : [...GptFunctions, ...toolsForTurn.filter(tool => !(workerUnavailable && tool.function.name === 'run_report_config'))],
+          ...(requiredTool ? { tool_choice: { type: 'function' as const, function: { name: requiredTool } } } : {}),
           messages,
         };
         const response = await fetch('/api/openai', {
@@ -496,7 +468,15 @@ export default function GPTAssistant({ active }: { active: boolean }) {
         return choice;
       }
 
-      let choice = await requestChoice();
+      async function chooseNext(finalOnly = false) {
+        const choice = await requestChoice(finalOnly);
+        const missing = requiredReports.find(rule => !requestedReports.has(rule.name));
+        if (choice.finish_reason !== 'stop' || !missing) return choice;
+        requestedReports.add(missing.name);
+        return requestChoice(false, missing.name);
+      }
+
+      let choice = await chooseNext();
       while (choice.finish_reason === 'tool_calls' && choice.message.tool_calls?.length) {
         const calls = choice.message.tool_calls.filter((call) => call.type === 'function');
         if (calls.length === 0) break;
@@ -507,6 +487,7 @@ export default function GPTAssistant({ active }: { active: boolean }) {
           tool_calls: calls,
         });
 
+        let duplicateCalls = 0;
         for (const call of calls) {
           signal.throwIfAborted();
           const name = call.function.name;
@@ -526,32 +507,53 @@ export default function GPTAssistant({ active }: { active: boolean }) {
           try {
             updatePlan((plan) => markPlanStepRunning(plan, name));
             const input = JSON.parse(call.function.arguments) as Record<string, unknown>;
+            const requirement = requiredReports.find(rule => rule.name === name);
+            if (requirement && (!requirement.option || input[requirement.option] === requirement.value)) requestedReports.add(name);
             toolMessage.toolInput = input;
             const sqlPresentation = name === AgentToolName.PresentQueryResult
-              ? finalSql.present(input)
+              ? finalSql.present(input) ?? (reportsShown.length && !input.sql ? {
+                presented: true, reports: reportsShown, message: 'The full saved report is already displayed.',
+              } : undefined)
               : undefined;
-            result = sqlPresentation ? JSON.stringify(sqlPresentation) : await processTool(name, input, signal);
+            if (name === 'run_report_config') {
+              const key = JSON.stringify([input.configId, input.companyKey, input.dateBegin, input.dateEnd, input.limit]);
+              if (reportAttempts.has(key)) {
+                duplicateCalls++;
+                result = reportAttempts.get(key)!;
+                conversation.push({ role: 'tool', tool_call_id: call.id, content: projectToolResultForModel(name, result) });
+                continue;
+              }
+              const mismatch = reportSelection.validate(input.configId);
+              result = mismatch ? JSON.stringify(mismatch) : workerUnavailable ? JSON.stringify({ error: 'Worker unavailable for this turn' })
+                : await processTool(name, { ...input, requestId: crypto.randomUUID?.() }, signal);
+              if (!mismatch) reportAttempts.set(key, result);
+              const report = JSON.parse(result);
+              workerUnavailable ||= ['WORKER_TIMEOUT','WORKER_QUEUE_TIMEOUT','WORKER_UNAVAILABLE'].includes(report?.code);
+              if (!report.error && Array.isArray(report.rows)) {
+                reportsShown.push(t('chat.savedReportReceipt', { name: report.configName, id: report.configId, kind: report.reportKind, source: report.source,
+                  begin: report.dateBegin, end: report.dateEnd, count: report.rows.length }));
+              }
+            } else {
+              result = sqlPresentation ? JSON.stringify(sqlPresentation) : await processTool(name, input, signal);
+            }
+            if (name === 'list_report_configs') reportSelection.recordList(JSON.parse(result));
             signal.throwIfAborted();
             turnUsage.recordToolCall(name);
 
+            if (/^(?:get_(?:balance|analytics_balance|journal_order|account_analysis|trial_balance)|summarize_balances|compare_cash_coverage)$/.test(name)) collectReportAmounts(result, reportAmounts);
             const plan = parseQueryPlanFromToolResult(name, result);
             const table = sqlPresentation ? null : parseTableFromToolResult(name, result);
-            const details = name === 'get_journal_order' ? parseAccountingToolTable(name, result, 'correspondence') : null;
             if (name === 'get_journal_order') {
               const summaryText = journalPeriodSummary(result, locale);
               if (summaryText) journalSummaries.add(summaryText);
             }
-            const summary = name === 'get_account_analysis' ? parseAccountingToolTable(name, result, 'financial')
-              : name === 'compare_cash_coverage' ? parseAccountingToolTable(name, result, 'coverage') : null;
             if (plan) {
               chat.updateMessages((messages) => messages.filter((message) => message.id !== planId));
               entries.push({ id: planId, role: 'assistant', content: '', timestamp: time, planData: plan, isUiMessage: true });
             }
-            for (const [view, data] of [['-summary', summary], ['', table], ['-correspondence', details]] as const) {
-              if (!data) continue;
-              tablePresented = true;
+            for (const { suffix, data } of accountingReportViews(name, result, table)) {
               entries.push({
-                id: 'table-' + id + '-' + call.id + view,
+                id: 'table-' + id + '-' + call.id + suffix,
                 role: 'assistant',
                 content: '',
                 timestamp: time,
@@ -559,11 +561,14 @@ export default function GPTAssistant({ active }: { active: boolean }) {
                 isUiMessage: true,
               });
             }
-            if (!plan && (name !== AgentToolName.PresentQueryResult || table || (sqlPresentation && !sqlPresentation.error))) {
+            const failed = result.startsWith('{') && Boolean(JSON.parse(result)?.error);
+            toolFailed ||= failed;
+            if (!failed && !plan && (name !== AgentToolName.PresentQueryResult || table || (sqlPresentation && !sqlPresentation.error))) {
               updatePlan((currentPlan) => markPlanStepCompleted(currentPlan, name));
             }
           } catch (error) {
             signal.throwIfAborted();
+            toolFailed = true;
             result = JSON.stringify({ error: error instanceof Error ? error.message : 'Tool execution failed' });
             toolMessage.toolInput ??= { _raw: call.function.arguments };
           }
@@ -584,14 +589,19 @@ export default function GPTAssistant({ active }: { active: boolean }) {
             content: modelResult,
           });
         }
-        choice = await requestChoice();
+        try {
+          choice = await chooseNext(duplicateCalls === calls.length);
+        } catch (error) {
+          signal.throwIfAborted();
+          if (!reportsShown.length || (error instanceof ChatRequestError && error.translationKey === 'chat.requestAuth')) throw error;
+          choice = { ...choice, finish_reason: 'stop', message: { ...choice.message, content: reportsShown.join('\n'), tool_calls: undefined } };
+        }
       }
 
       signal.throwIfAborted();
-      updatePlan(markAllPlanStepsCompleted);
+      if (!toolFailed) updatePlan(markAllPlanStepsCompleted);
       const sqlTable = finalSql.table(t('table.queryResult'));
       if (sqlTable) {
-        tablePresented = true;
         chat.appendTurnMessages(id, [{
           id: 'table-sql-' + id,
           role: 'assistant',
@@ -601,19 +611,19 @@ export default function GPTAssistant({ active }: { active: boolean }) {
           isUiMessage: true,
         }]);
       }
-      const prose = (value: string | null) => tablePresented ? stripMarkdownTables(value || '', locale) : value || '';
-      let content = prose(choice.message.content);
+      let content = choice.message.content || '';
       if (journalSummaries.size && !content.includes(JOURNAL_TOTALS_MARKER)) {
         conversation.push({ role: 'assistant', content }, {
           role: 'system', content: 'Revise the final answer using the required journal totals block. Preserve other requested findings.',
         });
         try {
-          content = prose((await requestChoice(true)).message.content);
+          const revised = (await requestChoice(true)).message.content;
+          if (revised?.includes(JOURNAL_TOTALS_MARKER)) content = revised;
         } catch {
           signal.throwIfAborted(); // The completed report can still be displayed if rewriting fails.
         }
       }
-      const finalContent = renderJournalTotals(content, journalSummaries) || t('chat.noResponse');
+      const finalContent = renderJournalTotals(content, journalSummaries, reportAmounts) || t('chat.noResponse');
       chat.appendTurnMessages(id, [{
         id: 'assistant-' + id,
         role: 'assistant',

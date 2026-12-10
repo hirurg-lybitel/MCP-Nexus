@@ -61,10 +61,11 @@ export class AgentToolProjector implements IAgentToolProjector {
 
     switch (toolName) {
     case 'get_account_analysis': {
-      if (!payload.operatingSummary) return fullPayload;
-      const { rows, turnoverDebitNcu, turnoverCreditNcu, ...summary } = payload;
+      if (!payload.operatingSummary && !Array.isArray(payload.correspondenceTotals)) return fullPayload;
+      const { rows, ...summary } = payload;
       return JSON.stringify({
         ...summary,
+        ...(payload.operatingSummary ? { turnoverDebitNcu: undefined, turnoverCreditNcu: undefined, correspondenceTotals: undefined } : {}),
         correspondenceRowsShownInTable: Array.isArray(rows) ? rows.length : 0,
       });
     }

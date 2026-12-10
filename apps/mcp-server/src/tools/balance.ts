@@ -1,3 +1,4 @@
+import { compareBalanceTotals } from '../lib/balance-comparison.js';
 import type { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
 import { resolveAccountKey } from '../lib/account-key.js';
@@ -21,6 +22,7 @@ const inputSchema = z.object({
   companyKey: companyKeyParam,
   accountKey: accountKeyParam,
   dateEnd: saldoDateParam,
+  compareFrom: saldoDateParam.optional().describe('Earlier closing date for a like-for-like comparison using the same account, currency and analytic scope.'),
   fieldName: z
     .string()
     .optional()
@@ -67,6 +69,7 @@ const outputSchema = z.object({
       simpleNcu: z.string(),
     })
     .optional(),
+  comparison: z.record(z.string(), z.unknown()).optional(),
   accountAlias: z.string().optional(),
   accountName: z.string().optional(),
   relatedSiblingAccounts: z.array(relatedSiblingAccountSchema).optional(),
@@ -316,17 +319,17 @@ async function runBalanceTool(args: z.infer<typeof inputSchema>) {
   if (!account.ok) {
     return toolFailure(account.code, account.message);
   }
-  return toolSuccess(
-    await computeAccountBalance({
-      ...args,
-      companyKey: company.companyKey,
-      companyName: company.companyName,
-      companyScope: company.companyScope,
-      accountKey: account.accountKey,
-      accountAlias: account.alias,
-      accountName: account.name,
-    })
-  );
+  if (args.compareFrom && args.compareFrom >= args.dateEnd) return toolFailure('INVALID_PERIOD', 'compareFrom must precede dateEnd');
+  const scope = {
+    ...args, companyKey: company.companyKey, companyName: company.companyName, companyScope: company.companyScope,
+    accountKey: account.accountKey, accountAlias: account.alias, accountName: account.name,
+  };
+  const report = await computeAccountBalance(scope, db);
+  if (!args.compareFrom) return toolSuccess(report);
+  const previous = await computeAccountBalance({ ...scope, dateEnd: args.compareFrom, summaryOnly: true }, db);
+  return toolSuccess({ ...report,
+    comparison: compareBalanceTotals(args.compareFrom, args.dateEnd, previous.totals, report.totals),
+  });
 }
 
 export function registerBalanceTool(server: McpServer): void {

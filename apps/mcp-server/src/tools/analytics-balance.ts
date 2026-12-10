@@ -1,3 +1,7 @@
+import { compareBalanceTotals } from '../lib/balance-comparison.js';
+import { bankAccountsForPayments, lastBankPaymentSql } from '../lib/supplier-payments.js';
+import { resolveActiveChart } from '../lib/active-chart.js';
+import { loadAccountNameIndex } from '../lib/account-names.js';
 import type { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
 import { resolveAccountKey } from '../lib/account-key.js';
@@ -28,6 +32,10 @@ const inputSchema = z.object({
   companyKey: companyKeyParam,
   accountKey: accountKeyParam,
   dateEnd: saldoDateParam,
+  dimension: z.literal('counterparty').optional().describe('Resolve the attached customer/supplier field referencing the contact directory.'),
+  includeLastBankPayment: z.boolean().optional().describe('For supplier credit balances, find the last positive outgoing bank payment for each of the 100 largest open named creditors and return the oldest confirmed examples.'),
+  paymentSearchFrom: saldoDateParam.optional().describe('Optional lower bound for payment history, default January 1 of the previous year.'),
+  compareFrom: saldoDateParam.optional().describe('Earlier balance date for prioritizing collection contacts by outstanding debit and growth across the full customer ledger.'),
   fieldName: z
     .string()
     .optional()
@@ -59,6 +67,7 @@ const rowSchema = z.object({
   creditNcu: z.string(),
   simpleNcu: z.string(),
   lastEntryDate: z.string().nullable(),
+  lastBankPaymentDate: z.string().nullable().optional(),
 });
 
 const outputSchema = z.object({
@@ -80,6 +89,13 @@ const outputSchema = z.object({
   rows: z.array(rowSchema).optional(),
   topDebit: z.array(rowSchema).optional(),
   topCredit: z.array(rowSchema).optional(),
+  compareFrom: z.string().optional(),
+  comparison: z.record(z.string(), z.unknown()).optional(),
+  paymentHistory: z.object({ dateBegin: z.string(), dateEnd: z.string(), checkedCreditors: z.number(),
+    creditorsWithPayment: z.number(), bankAliases: z.array(z.string()), oldestConfirmed: z.array(rowSchema) }).optional(),
+  priorityContacts: z.array(rowSchema.extend({
+    previousDebitNcu: z.string(), growthNcu: z.string(), criterion: z.enum(['outstanding', 'growth']),
+  })).optional(),
   rowCount: z.number().optional(),
   analyticsCount: z.number().optional(),
   totals: z
@@ -193,11 +209,12 @@ WHERE a.lb >= root.lb AND a.rb <= root.rb`);
         const fieldResolved = await resolveAnalyticsFieldForAccounts(
           db,
           accountKeys,
-          args.fieldName
+          args.fieldName,
+          args.includeLastBankPayment ? 'counterparty' : args.dimension
         );
         if (!fieldResolved.ok) {
           return toolFailure(fieldResolved.code, fieldResolved.message, {
-            availableFields: fieldResolved.availableFields,
+            availableFields: fieldResolved.availableFields?.map(({ fieldName, fieldLabel }) => ({ fieldName, fieldLabel })),
           });
         }
         const { meta, availableFields } = fieldResolved;
@@ -232,16 +249,6 @@ WHERE a.lb >= root.lb AND a.rb <= root.rb`);
           );
         }
 
-        const sql = buildAnalyticsSaldoSql({
-          fieldName: meta.fieldName,
-          accountKeys,
-          companyKey: company.companyKey,
-          holdingCompanyKeys,
-          dateEnd: args.dateEnd,
-          closeDate,
-        });
-        const result = await db.executeSql.run(sql, undefined, { applyRowLimit: false });
-
         type Agg = {
           analyticsId: number | string | null;
           analyticsName: string;
@@ -249,31 +256,46 @@ WHERE a.lb >= root.lb AND a.rb <= root.rb`);
           creditNcu: string;
           simpleNcu: string;
           lastEntryDate: string | null;
+          lastBankPaymentDate?: string | null;
         };
 
-        /** Aggregate expanded sides by analytics (per-account split, then sum). */
-        const byAnalytics = new Map<
-          string,
-          { analyticsId: number | string | null; debitNcu: string; creditNcu: string }
-        >();
+        const balancesAt = async (dateEnd: string) => {
+          const sql = buildAnalyticsSaldoSql({
+            fieldName: meta.fieldName,
+            accountKeys,
+            companyKey: company.companyKey,
+            holdingCompanyKeys,
+            dateEnd,
+            closeDate,
+          });
+          const result = await db.executeSql.run(sql, undefined, { applyRowLimit: false });
 
-        for (const row of result.rows) {
-          const r = row as Record<string, unknown>;
-          const simpleNcu = formatMoney(pick(r, 'simple_ncu', 'SIMPLE_NCU'));
-          if (simpleNcu === '0') continue;
-          const sides = splitSimple(simpleNcu);
-          const analyticsId = analyticsKey(pick(r, 'analytics_id', 'ANALYTICS_ID'));
-          const mapKey = analyticsId == null ? '' : String(analyticsId);
-          const prev = byAnalytics.get(mapKey) ?? {
-            analyticsId,
-            debitNcu: '0',
-            creditNcu: '0',
-          };
-          prev.debitNcu = addMoney(prev.debitNcu, sides.debitNcu);
-          prev.creditNcu = addMoney(prev.creditNcu, sides.creditNcu);
-          byAnalytics.set(mapKey, prev);
-        }
+          /** Aggregate expanded sides by analytics (per-account split, then sum). */
+          const byAnalytics = new Map<
+            string,
+            { analyticsId: number | string | null; debitNcu: string; creditNcu: string }
+          >();
 
+          for (const row of result.rows) {
+            const r = row as Record<string, unknown>;
+            const simpleNcu = formatMoney(pick(r, 'simple_ncu', 'SIMPLE_NCU'));
+            if (simpleNcu === '0') continue;
+            const sides = splitSimple(simpleNcu);
+            const analyticsId = analyticsKey(pick(r, 'analytics_id', 'ANALYTICS_ID'));
+            const mapKey = analyticsId == null ? '' : String(analyticsId);
+            const prev = byAnalytics.get(mapKey) ?? {
+              analyticsId,
+              debitNcu: '0',
+              creditNcu: '0',
+            };
+            prev.debitNcu = addMoney(prev.debitNcu, sides.debitNcu);
+            prev.creditNcu = addMoney(prev.creditNcu, sides.creditNcu);
+            byAnalytics.set(mapKey, prev);
+          }
+          return byAnalytics;
+        };
+        if (args.compareFrom && args.compareFrom >= args.dateEnd) return toolFailure('INVALID_PERIOD', 'compareFrom must precede dateEnd');
+        const byAnalytics = await balancesAt(args.dateEnd);
         const all: Agg[] = [];
         let totalsDebit = '0';
         let totalsCredit = '0';
@@ -321,7 +343,62 @@ WHERE a.lb >= root.lb AND a.rb <= root.rb`);
           .slice(0, limit);
         const topDebit = side === 'both' ? rankBySide('debitNcu') : undefined;
         const topCredit = side === 'both' ? rankBySide('creditNcu') : undefined;
-        const ranked = Array.from(new Set([...rows, ...(topDebit ?? []), ...(topCredit ?? [])]));
+        let comparison;
+        const priority = [];
+        if (args.compareFrom) {
+          const earlier = await balancesAt(args.compareFrom);
+          let debitNcu = '0', creditNcu = '0';
+          for (const balance of earlier.values()) {
+            debitNcu = addMoney(debitNcu, balance.debitNcu);
+            creditNcu = addMoney(creditNcu, balance.creditNcu);
+          }
+          comparison = compareBalanceTotals(args.compareFrom, args.dateEnd,
+            { debitNcu, creditNcu, simpleNcu: subMoney(debitNcu, creditNcu) },
+            { debitNcu: totalsDebit, creditNcu: totalsCredit, simpleNcu: subMoney(totalsDebit, totalsCredit) });
+          const candidates = all.filter(row => row.analyticsId != null && compareMoney(row.debitNcu, '0') > 0)
+            .map(row => {
+              const previousDebitNcu = earlier.get(String(row.analyticsId))?.debitNcu ?? '0';
+              return { row, previousDebitNcu, growthNcu: subMoney(row.debitNcu, previousDebitNcu) };
+            });
+          const count = Math.min(limit, 5);
+          const outstanding = candidates.sort((a, b) => compareMoney(b.row.debitNcu, a.row.debitNcu));
+          const largest = outstanding.slice(0, Math.ceil(count / 2));
+          const remaining = outstanding.slice(largest.length);
+          const growing = remaining.filter(item => compareMoney(item.growthNcu, '0') > 0)
+            .sort((a, b) => compareMoney(b.growthNcu, a.growthNcu)).slice(0, count - largest.length);
+          for (const item of [...largest, ...growing, ...remaining.filter(item => !growing.includes(item))].slice(0, count)) {
+            priority.push({ ...item, criterion: growing.includes(item) ? 'growth' as const : 'outstanding' as const });
+          }
+        }
+        let paymentHistory;
+        if (args.includeLastBankPayment) {
+          const dateBegin = args.paymentSearchFrom ?? (Number(args.dateEnd.slice(0, 4)) - 1) + '-01-01';
+          if (dateBegin > args.dateEnd) return toolFailure('INVALID_PERIOD', 'paymentSearchFrom is after dateEnd');
+          const chart = await resolveActiveChart(db, company.companyKey);
+          if (!chart.ok) return toolFailure(chart.code, chart.message);
+          const banks = bankAccountsForPayments(await loadAccountNameIndex(db, chart.accountKey));
+          if (!banks.length) return toolFailure('BANK_ACCOUNTS_NOT_FOUND', 'No active bank accounts found for payment history');
+          const creditors = all.filter((row): row is Agg & {analyticsId: number} => typeof row.analyticsId === 'number' && row.analyticsId > 0 && compareMoney(row.creditNcu, '0') > 0)
+            .sort((a, b) => compareMoney(b.creditNcu, a.creditNcu) || a.analyticsId - b.analyticsId).slice(0, 100);
+          const paymentDates = new Map<number, string>();
+          if (creditors.length) {
+            const result = await db.executeSql.run(lastBankPaymentSql({
+              fieldName: meta.fieldName, accountKeys, companyKeys: [company.companyKey, ...holdingCompanyKeys],
+              bankKeys: banks.map(([id]) => id), contactIds: creditors.map(row => row.analyticsId), dateBegin, dateEnd: args.dateEnd,
+            }), undefined, { applyRowLimit: false });
+            for (const raw of result.rows) {
+              const record = raw as Record<string, unknown>;
+              const date = isoDate(pick(record, 'last_bank_payment'));
+              if (date) paymentDates.set(Number(pick(record, 'analytics_id')), date);
+            }
+          }
+          for (const row of creditors) row.lastBankPaymentDate = paymentDates.get(row.analyticsId) ?? null;
+          const confirmed = creditors.filter(row => row.lastBankPaymentDate);
+          confirmed.sort((a, b) => a.lastBankPaymentDate!.localeCompare(b.lastBankPaymentDate!) || compareMoney(b.creditNcu, a.creditNcu));
+          paymentHistory = { dateBegin, dateEnd: args.dateEnd, checkedCreditors: creditors.length, creditorsWithPayment: confirmed.length,
+            bankAliases: banks.map(([, account]) => account.alias), oldestConfirmed: confirmed.slice(0, Math.min(5, limit)) };
+        }
+        const ranked = Array.from(new Set([...rows, ...(topDebit ?? []), ...(topCredit ?? []), ...priority.map(item => item.row), ...(paymentHistory?.oldestConfirmed ?? [])]));
         if (ranked.length > 0) {
           const ids = ranked.map((row) => row.analyticsId);
           const filterIds = meta.refTable && ids.every(
@@ -408,6 +485,9 @@ WHERE t.id IN (${ids.join(',')})`);
           side,
           limit,
           rows,
+          ...(paymentHistory ? { paymentHistory } : {}),
+          ...(args.compareFrom ? { compareFrom: args.compareFrom, comparison,
+            priorityContacts: priority.map(({ row, ...values }) => ({ ...row, ...values })) } : {}),
           topDebit,
           topCredit,
           rowCount: rows.length,
@@ -417,7 +497,7 @@ WHERE t.id IN (${ids.join(',')})`);
             creditNcu: totalsCredit,
             simpleNcu: subMoney(totalsDebit, totalsCredit),
           },
-          availableFields,
+          availableFields: availableFields.map(({ fieldName, fieldLabel }) => ({ fieldName, fieldLabel })),
           appliedFilters: appliedFilters(filterMeta),
         });
       } catch (error) {

@@ -6,7 +6,7 @@ import MessageItem from './MessageItem';
 import ThinkingIndicator from './ThinkingIndicator';
 import { CHAT_CONTENT_MAX_WIDTH } from '@/constants';
 import type { Message } from '@/types';
-import { shouldStripTablesAfterPresentation } from '@/lib/chat/strip-markdown-tables';
+import { presentedTablesByMessage } from '@/lib/chat/strip-markdown-tables';
 import { isToolCallPanelMessage, isToolPanelVisible } from '@/lib/chat/tool-ui';
 import { useDeveloperModeStore } from '@/stores/useDeveloperModeStore';
 import { useTranslations } from '@/lib/i18n/use-translations';
@@ -36,6 +36,7 @@ export default function MessageList({
     !isToolCallPanelMessage(message) || isToolPanelVisible(message.toolName!, developerMode)
   ), [developerMode, messages]);
 
+  const presentedTables = useMemo(() => presentedTablesByMessage(visibleMessages), [visibleMessages]);
   const lastVisible = visibleMessages.at(-1);
   const unread = readingAnchor && readingAnchor !== lastVisible && visibleMessages.some(m => m.id === readingAnchor.id);
 
@@ -99,11 +100,11 @@ export default function MessageList({
         <div className={'mx-auto w-full ' + CHAT_CONTENT_MAX_WIDTH + ' min-w-0 space-y-4 px-3 py-4 sm:px-6 sm:py-6'}>
           {children}
 
-          {visibleMessages.map((message, index) => (
+          {visibleMessages.map((message) => (
             <MessageItem
               key={message.id}
               message={message}
-              stripMarkdownTables={shouldStripTablesAfterPresentation(visibleMessages, index)}
+              presentedTables={presentedTables.get(message.id)}
               onSuggestFollowUp={onSuggestFollowUp}
               onRetry={onRetry ? () => onRetry(message) : undefined}
               retryDisabled={Boolean(pendingMessage)}

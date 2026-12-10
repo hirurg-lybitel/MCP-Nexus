@@ -130,6 +130,7 @@ describe('mcp-server protocol smoke', () => {
         'get_document',
         'get_documents',
         'get_journal_order',
+        'get_overdue_snapshot',
         'get_trial_balance',
         'list_report_configs',
         'list_tables',

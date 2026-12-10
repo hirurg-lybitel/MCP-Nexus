@@ -3,6 +3,10 @@ import { labelForColumn, normalizeColumnLabels } from './column-labels';
 import { buildDisplayTableFromRows } from './column-picker';
 
 const ACCOUNTING_COLUMN_LABELS: Record<string, string> = {
+  period: 'Период', paymentsMinusSalesNcu: 'Оплаты минус реализация', salesNcu: 'Реализация', paymentsNcu: 'Денежные оплаты', revenueAccounts: 'Счета выручки', cashAccounts: 'Денежные счета',
+  grossDebitNcu: 'Оборот Дт', internalDebitNcu: 'Внутри выбранных счетов', externalDebitNcu: 'Извне выбранных счетов',
+  totalNcu: 'Итого',
+  previousDebitNcu: 'Долг на начало', growthNcu: 'Изменение долга', compareFrom: 'На начало', criterion: 'Основание выбора',
   ACCOUNT_ALIAS: 'Счёт',
   ACCOUNT_NAME: 'Название',
   ACCOUNT_ID: 'ID счёта',
@@ -15,6 +19,11 @@ const ACCOUNTING_COLUMN_LABELS: Record<string, string> = {
   OFFBALANCE: 'Забаланс',
   alias: 'Счёт',
   accountAlias: 'Счёт',
+  fieldLabel: 'Аналитика',
+  label: 'Группа',
+  netDebitNcu: 'Дт минус Кт',
+  debit: 'Оборот Дт',
+  credit: 'Оборот Кт',
   ALIAS: 'Счёт',
   NAME: 'Название',
   accountName: 'Название',
@@ -38,6 +47,9 @@ const ACCOUNTING_COLUMN_LABELS: Record<string, string> = {
   analyticsId: 'ID аналитики',
   analyticsName: 'Контрагент / значение',
   lastEntryDate: 'Последняя проводка',
+  lastBankPaymentDate: 'Последняя банковская оплата',
+  overdueNcu: 'Просроченная сумма', daysOverdue: 'Дней по регистру', contractNumber: 'Договор', debtDate: 'Дата долга',
+  baselineNcu: 'Базовый период', comparisonNcu: 'Сравниваемый период', differenceNcu: 'Изменение',
   balanceNcu: 'Сальдо NCU',
   amountNcu: 'Сумма NCU',
   role: 'Показатель',
@@ -70,6 +82,9 @@ function balanceTitle(r: Record<string, unknown>): string {
 }
 
 const ACCOUNTING_ROW_SOURCES: Record<string, RowSource> = {
+  compare_analytics_turnovers: { keys: ['rows'], title: r => ['Изменение по статьям затрат', r.companyName,
+    Array.isArray(r.accountLabels) ? r.accountLabels.join(', ') : '', asRecord(r.baseline)?.dateBegin, asRecord(r.comparison)?.dateEnd].filter(Boolean).join(' · ') },
+  get_overdue_snapshot: { keys: ['rows'], title: r => 'Регистр просроченной дебиторской задолженности на ' + r.snapshotDate },
   get_trial_balance: {
     keys: ['accounts'],
     title: (r) => {
@@ -148,7 +163,7 @@ const ACCOUNTING_ROW_SOURCES: Record<string, RowSource> = {
   },
   run_report_config: {
     keys: ['rows', 'accounts', 'entries'],
-    title: () => 'Сохранённый отчёт',
+    title: r => [r.configName ?? 'Сохранённый отчёт', r.dateBegin, r.dateEnd].filter(Boolean).join(' · '),
   },
 };
 
@@ -211,17 +226,42 @@ export function isAccountingTableTool(toolName: string): boolean {
   return Object.prototype.hasOwnProperty.call(ACCOUNTING_ROW_SOURCES, toolName);
 }
 
+type AccountingView = 'main' | 'correspondence' | 'financial' | 'coverage' | 'aggregates' | 'priority' | 'settlements' | 'comparison' | 'transfers' | 'payments';
+
+const reportViews: Record<string, AccountingView[]> = {
+  get_trial_balance: ['transfers','aggregates','main'],
+  get_account_analysis: ['settlements','aggregates','financial','main'],
+  get_journal_order: ['settlements','aggregates','main','correspondence'],
+  get_balance: ['comparison','main'],
+  get_account_saldo: ['comparison','main'],
+  get_analytics_balance: ['comparison','priority','payments','aggregates','main'],
+  summarize_balances: ['aggregates','main'],
+  compare_cash_coverage: ['coverage','main'],
+};
+
+export function accountingReportViews(toolName: string, result: string, main: TableDisplayData | null) {
+  const views = reportViews[toolName] ?? ['main'];
+  let report: Record<string, unknown> | undefined;
+  if (views.length > 1) {
+    try { report = asRecord(JSON.parse(result)) ?? undefined; } catch { /* No report to display. */ }
+  }
+  return views.flatMap(view => {
+    const data = view === 'main' ? main : report ? parseAccountingToolTable(toolName, report, view) : null;
+    return data ? [{ suffix: view === 'main' ? '' : '-' + view, data }] : [];
+  });
+}
+
 export function parseAccountingToolTable(
   toolName: string,
-  resultText: string,
-  view: 'main' | 'correspondence' | 'financial' | 'coverage' = 'main'
+  resultText: string | Record<string, unknown>,
+  view: AccountingView = 'main'
 ): TableDisplayData | null {
   const source = ACCOUNTING_ROW_SOURCES[toolName];
   if (!source) return null;
 
   let data: unknown;
   try {
-    data = JSON.parse(resultText);
+    data = typeof resultText === 'string' ? JSON.parse(resultText) : resultText;
   } catch {
     return null;
   }
@@ -242,6 +282,44 @@ export function parseAccountingToolTable(
   switch (view) {
     case 'correspondence': rowObjects = journalCorrespondence(record); break;
     case 'financial': rowObjects = financialRows(record); break;
+    case 'payments': {
+      const history = asRecord(record.paymentHistory);
+      rowObjects = (history ? pickRowArray(history, ['oldestConfirmed']) ?? [] : []).map(row => ({
+        analyticsName: row.analyticsName, creditNcu: row.creditNcu, lastBankPaymentDate: row.lastBankPaymentDate,
+      }));
+      break;
+    }
+    case 'priority': rowObjects = rowsFromField('priorityContacts').map(row => ({ analyticsName: row.analyticsName, compareFrom: record.compareFrom, previousDebitNcu: row.previousDebitNcu, dateEnd: record.dateEnd, debitNcu: row.debitNcu, growthNcu: row.growthNcu, criterion: row.criterion === 'growth' ? 'Рост долга' : 'Размер долга' })); break;
+    case 'transfers': {
+      const transfer = asRecord(record.transferBreakdown);
+      rowObjects = transfer ? [{ accountAlias: Array.isArray(transfer.accountAliases) ? transfer.accountAliases.join(', ') : '',
+        grossDebitNcu: transfer.grossDebitNcu, internalDebitNcu: transfer.internalDebitNcu, externalDebitNcu: transfer.externalDebitNcu }] : [];
+      break;
+    }
+    case 'comparison': {
+      const comparison = asRecord(record.comparison);
+      rowObjects = comparison ? ['previous','current','change'].flatMap((key, index) => {
+        const totals = asRecord(comparison[key]);
+        return totals ? [{ period: [comparison.dateBegin, comparison.dateEnd, 'Изменение'][index],
+          accountAlias: record.accountAlias, fieldLabel: record.fieldLabel ?? record.fieldName, ...totals }] : [];
+      }) : [];
+      break;
+    }
+    case 'settlements': {
+      const periods = toolName === 'get_journal_order'
+        ? (Array.isArray(record.rows) ? record.rows.map(asRecord).filter((row): row is Record<string, unknown> => row !== null) : [])
+        : [record];
+      rowObjects = periods.flatMap(period => {
+        const flow = asRecord(period.customerSettlements);
+        if (!flow) return [];
+        return [{ period: period.month ?? period.entryDate ?? [record.dateBegin, record.dateEnd].join(' — '),
+          salesNcu: flow.salesNcu, paymentsNcu: flow.paymentsNcu, paymentsMinusSalesNcu: flow.paymentsMinusSalesNcu,
+          revenueAccounts: Array.isArray(flow.revenueAccounts) ? flow.revenueAccounts.join(', ') : '',
+          cashAccounts: Array.isArray(flow.cashAccounts) ? flow.cashAccounts.join(', ') : '' }];
+      });
+      break;
+    }
+    case 'aggregates': rowObjects = reportAggregates(toolName, record); break;
     case 'coverage': rowObjects = coverageRows(record); break;
     default:
       rowObjects = rankedRows.length ? rankedRows
@@ -257,7 +335,7 @@ export function parseAccountingToolTable(
     ...(asRecord(record.columnLabels) as Record<string, string> | null),
   });
   const allKeys = [...new Set(rowObjects.flatMap((row) => Object.keys(row)))].sort();
-  const preferredColumns = trialBalanceColumns(toolName, allKeys);
+  const preferredColumns = view === 'main' ? trialBalanceColumns(toolName, allKeys) : [];
   const displayKeys = preferredColumns.length
     ? preferredColumns
     : buildDisplayTableFromRows(rowObjects).columns;
@@ -279,7 +357,14 @@ export function parseAccountingToolTable(
   return {
     title: view === 'correspondence' ? `${source.title(record)} · корреспонденции`
       : view === 'financial' ? 'Показатели текущей деятельности'
-      : view === 'coverage' ? 'Покрытие обязательств' : source.title(record),
+      : view === 'transfers' ? [source.title(record), record.companyName, 'Переносы между счетами в нац. валюте'].filter(Boolean).join(' · ')
+      : view === 'comparison' ? [source.title(record), record.companyName, 'Сравнение сальдо в нац. валюте'].filter(Boolean).join(' · ')
+      : view === 'settlements' ? [source.title(record), record.companyName, 'Реализация и денежные оплаты в нац. валюте'].filter(Boolean).join(' · ')
+      : view === 'priority' ? 'Покупатели для первоочередной связи'
+      : view === 'payments' ? 'Поставщики по дате последней банковской оплаты'
+      : view === 'coverage' ? 'Покрытие обязательств'
+      : view === 'aggregates' ? [source.title(record), record.companyName, record.dateBegin, record.dateEnd, 'итоги в нац. валюте'].filter(Boolean).join(' · ')
+      : source.title(record),
     forceTable: view !== 'main' || undefined,
     columns,
     hiddenColumns: hiddenColumns.length > 0 ? hiddenColumns : undefined,
@@ -293,6 +378,41 @@ export function parseAccountingToolTable(
       allColumnCount: allKeys.length,
     },
   };
+}
+
+function reportAggregates(toolName: string, record: Record<string, unknown>): Record<string, unknown>[] {
+  if (toolName === 'summarize_balances' && typeof record.totalNcu === 'string') {
+    const accounts = (pickRowArray(record, ['rows']) ?? []).map(row => row.accountAlias).join(', ');
+    return [{ accountAlias: accounts, dateEnd: record.dateEnd, totalNcu: record.totalNcu }];
+  }
+  if (toolName === 'get_trial_balance') {
+    const branches = pickRowArray(record, ['turnoverByBranch']);
+    if (branches?.length) return branches;
+    const totals = asRecord(record.totals);
+    return totals ? [totals] : [];
+  }
+  if (toolName === 'get_account_analysis') {
+    const rows = pickRowArray(record, ['correspondenceTotals']) ?? [];
+    const closing = asRecord(record.retainedEarningsClosing);
+    if (closing) rows.push({ corrAlias: Array.isArray(closing.accounts) ? closing.accounts.join(', ') : '',
+      corrAccountName: 'Чистый перенос на нераспределённую прибыль', ncuDebit: closing.debitNcu, ncuCredit: closing.creditNcu,
+      netDebitNcu: closing.netTransferredNcu });
+    return rows;
+  }
+  if (toolName === 'get_analytics_balance') {
+    const totals = asRecord(record.totals);
+    if (!totals || totals.debitNcu == null || totals.creditNcu == null) return [];
+    return [{ accountAlias: record.accountAlias, fieldLabel: record.fieldLabel, dateEnd: record.dateEnd,
+      debitNcu: totals.debitNcu, creditNcu: totals.creditNcu, simpleNcu: totals.simpleNcu }];
+  }
+  if (toolName === 'get_journal_order' && Array.isArray(record.rows)) {
+    return record.rows.flatMap(value => {
+      const row = asRecord(value);
+      return row ? (pickRowArray(row, ['correspondentTotals']) ?? []).map(({ label, ncuDebit, ncuCredit, netDebitNcu }) =>
+        ({ period: row.groupKey, label, ncuDebit, ncuCredit, netDebitNcu })) : [];
+    });
+  }
+  return [];
 }
 
 function financialRows(record: Record<string, unknown>) {
@@ -349,7 +469,7 @@ function journalTotals(record: Record<string, unknown>) {
   return record.rows.flatMap(value => {
     const row = asRecord(value);
     if (!row) return [];
-    const { correspondence, topDebit, topCredit, ...totals } = row;
+    const { correspondence, correspondentTotals, customerSettlements, topDebit, topCredit, ...totals } = row;
     return [flattenAccountingRow(totals)];
   });
 }

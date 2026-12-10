@@ -22,7 +22,8 @@ import {
 } from '../lib/account-names.js';
 import { resolveActiveChart } from '../lib/active-chart.js';
 import { readBalanceSnapshotDate } from '../lib/balance-snapshot-date.js';
-import { addMoney, formatMoney } from '../lib/money.js';
+import { buildJournalOrderSql } from '../lib/journal-order-sql.js';
+import { addMoney, formatMoney, subMoney } from '../lib/money.js';
 import {
   accountKeyParam,
   appliedFilters,
@@ -42,6 +43,7 @@ import { resolveWorkingCompany } from '../lib/working-company.js';
 const MAX_SNAPSHOT_LOOKBACK_DAYS_FOR_WORKER = 365;
 
 const inputSchema = z.object({
+  withTransferBreakdown: z.boolean().optional().describe('For costs across selected accountAliases, return gross debit, transfers between selected accounts and debit from external accounts. This is a posting breakdown, not a financial statement expense total.'),
   companyKey: companyKeyParam,
   dateBegin: isoDateParam('Period start'),
   dateEnd: isoDateParam('Period end'),
@@ -83,6 +85,7 @@ const outputSchema = z.object({
   accountAliases: z.array(z.string()).optional(),
   accounts: z.array(z.record(z.string(), z.unknown())).optional(),
   totals: z.record(z.string(), z.unknown()).optional(),
+  transferBreakdown: z.record(z.string(), z.unknown()).optional(),
   turnoverByBranch: z.array(z.record(z.string(), z.unknown())).optional(),
   rowCount: z.number().optional(),
   dataCutoff: z.string().nullable().optional(),
@@ -247,8 +250,31 @@ type TrialBalanceParams = {
   allHoldingCompanies: boolean;
   includeOffBalance: boolean;
   accountAliases?: string[];
+  withTransferBreakdown?: boolean;
   aliasTokens: AliasFilterToken[];
 };
+
+async function transferBreakdown(args: TrialBalanceParams) {
+  if (!args.withTransferBreakdown) return {};
+  const { requireDbServices } = await import('@mcp-nexus/db-firebird');
+  const db = requireDbServices();
+  const index = await loadAccountNameIndex(db, args.accountKey);
+  const scope = [...index.byId.entries()].filter(([, account]) => (args.includeOffBalance || !account.offbalance)
+    && aliasMatchesFilter(account.alias, args.aliasTokens));
+  const keys = scope.map(([key]) => key);
+  const selected = new Set(scope.map(([, account]) => account.alias));
+  const grouped = await db.executeSql.run(buildJournalOrderSql({ ...args, withSubAccounts: true }, keys, 'NONE'),
+    undefined, { applyRowLimit: false });
+  let grossDebitNcu = '0', internalDebitNcu = '0';
+  for (const raw of grouped.rows) {
+    const row = raw as Record<string, unknown>;
+    const amount = formatMoney(row.NCU_DEBIT ?? row.ncu_debit);
+    grossDebitNcu = addMoney(grossDebitNcu, amount);
+    if (selected.has(String(row.CORR_ALIAS ?? row.corr_alias ?? '').trim())) internalDebitNcu = addMoney(internalDebitNcu, amount);
+  }
+  return { transferBreakdown: { accountAliases: args.accountAliases, grossDebitNcu, internalDebitNcu,
+    externalDebitNcu: subMoney(grossDebitNcu, internalDebitNcu) } };
+}
 
 async function viaWorker(args: TrialBalanceParams) {
   const config = loadReportWorkerConfig();
@@ -310,6 +336,7 @@ async function viaWorker(args: TrialBalanceParams) {
     accounts,
     totals: buildTotals(accounts),
     turnoverByBranch: branchTurnovers(accounts, args.aliasTokens),
+    ...await transferBreakdown(args),
     rowCount: accounts.length,
     appliedFilters: appliedFilters(args),
   });
@@ -415,6 +442,7 @@ async function viaSql(args: TrialBalanceParams, closeDate?: string) {
     accounts,
     totals: buildTotals(accounts),
     turnoverByBranch: branchTurnovers(accounts, args.aliasTokens),
+    ...await transferBreakdown(args),
     rowCount: accounts.length,
     appliedFilters: appliedFilters(args),
   });
@@ -464,7 +492,11 @@ export function registerTrialBalanceTool(server: McpServer): void {
         }
 
         const accountAliases = args.accountAliases?.map((s) => s.trim()).filter(Boolean);
+        if (args.withTransferBreakdown && !accountAliases?.length) {
+          return toolFailure('ACCOUNT_SCOPE_REQUIRED', 'Select accountAliases for the transfer breakdown.');
+        }
         const params: TrialBalanceParams = {
+          withTransferBreakdown: args.withTransferBreakdown,
           companyKey: company.companyKey,
           companyName: company.companyName,
           companyScope: company.companyScope,

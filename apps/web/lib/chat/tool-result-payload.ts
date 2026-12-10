@@ -13,11 +13,6 @@ export function toolResultPayload(response: unknown): string {
 
   const record = response as Record<string, unknown>;
 
-  if (record.isError) {
-    const text = extractMcpText(response);
-    return text ?? JSON.stringify(record);
-  }
-
   if (
     record.structuredContent != null &&
     typeof record.structuredContent === 'object'
@@ -26,6 +21,15 @@ export function toolResultPayload(response: unknown): string {
   }
 
   const text = extractMcpText(response);
+  if (record.isError) {
+    if (text) {
+      try {
+        const data = JSON.parse(text);
+        if (data?.error) return text;
+      } catch { /* MCP permits unstructured error text. */ }
+    }
+    return JSON.stringify({ error: text || 'Tool execution failed' });
+  }
   if (text) {
     return text;
   }

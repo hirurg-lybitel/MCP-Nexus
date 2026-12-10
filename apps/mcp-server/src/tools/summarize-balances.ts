@@ -17,9 +17,16 @@ const itemSchema = z.object({
 const balanceScope = z.object({
   companyKey: companyKeyParam,
   dateEnd: isoDateParam('Balance at end of day'),
+  includeOffBalance: z.boolean().optional().describe('Include off-balance positions only when the question explicitly requests them.'),
   allHoldingCompanies: allHoldingCompaniesParam,
 });
 type BalanceScope = z.infer<typeof balanceScope>;
+const workingCapitalRoles = [
+  { role: 'materials', measure: 'net', name: /^(?:материалы|сырье и материалы|raw materials|materials)$/i },
+  { role: 'workInProgress', measure: 'net', name: /^(?:основное производство|main production|work in progress)$/i },
+  { role: 'supplierAdvances', measure: 'debit', name: /^(?:расч[её]ты с поставщиками(?: и подрядчиками)?|trade payables|accounts payable)$/i },
+] as const;
+
 type Item = z.infer<typeof itemSchema> & { group?: 'available' | 'required' };
 
 function containsAccount(parent: AccountMeta, child: AccountMeta): boolean {
@@ -35,8 +42,11 @@ export function registerBalanceSummaryTool(server: McpServer): void {
       'For inventories, work in progress and advances, select net for inventory and work in progress and debit for supplier advances. ' +
       'Resolve actual account IDs with find_account first. No manual rounding or arithmetic is needed.',
     annotations: { readOnlyHint: true },
-    inputSchema: balanceScope.extend({ accounts: z.array(itemSchema).min(1).max(20) }),
-  }, args => summarizeBalances(args, args.accounts));
+    inputSchema: balanceScope.extend({
+      accounts: z.array(itemSchema).min(1).max(20).optional(),
+      preset: z.literal('materials_wip_supplier_advances').optional().describe('Read materials and production in progress net of credits plus supplier debit balances, resolving real balance-sheet accounts from the company chart. Use this for funds held in stocks, WIP and advances. For a different explicit scope pass accounts instead.'),
+    }),
+  }, args => summarizeBalances(args, args.accounts ?? [], args.preset));
 
   server.registerTool('compare_cash_coverage', {
     title: 'Cash coverage (покрытие обязательств)',
@@ -55,7 +65,7 @@ export function registerBalanceSummaryTool(server: McpServer): void {
   ]));
 }
 
-async function summarizeBalances(args: BalanceScope, accounts: Item[]) {
+async function summarizeBalances(args: BalanceScope, accounts: Item[], preset?: string) {
   try {
     const { requireDbServices } = await import('@mcp-nexus/db-firebird');
     const db = requireDbServices();
@@ -64,11 +74,24 @@ async function summarizeBalances(args: BalanceScope, accounts: Item[]) {
     const chart = await resolveActiveChart(db, company.companyKey);
     if (!chart.ok) return toolFailure(chart.code, chart.message);
     const index = await loadAccountNameIndex(db, chart.accountKey);
+    if (preset) {
+      if (accounts.length) return toolFailure('AMBIGUOUS_SCOPE', 'Choose either a preset or explicit accounts.');
+      for (const role of workingCapitalRoles) {
+        const matches = [...index.byId.entries()].filter(([, account]) => !account.offbalance && role.name.test(account.name.trim()));
+        const roots = matches.filter(([id, node]) => !matches.some(([otherId, other]) => id !== otherId && containsAccount(other, node)));
+        if (roots.length !== 1) return toolFailure('ACCOUNT_SCOPE_REQUIRED', 'Resolve explicit accounts for ' + role.role + ' in the active chart.');
+        accounts.push({ accountKey: roots[0]![0], measure: role.measure });
+      }
+    }
+    if (!accounts.length) return toolFailure('ACCOUNT_SCOPE_REQUIRED', 'Supply account branches or a supported preset.');
     const items = new Map<number, Item>();
     const covered = accounts.some(row => row.group != null);
     for (const row of accounts) {
       if (!index.byId.has(row.accountKey)) {
         return toolFailure('ACCOUNT_NOT_FOUND', `Account ${row.accountKey} is absent from the active chart.`);
+      }
+      if (!args.includeOffBalance && index.byId.get(row.accountKey)!.offbalance) {
+        return toolFailure('OFF_BALANCE_ACCOUNT', 'The selected account is off-balance. Resolve the requested balance-sheet account or explicitly request off-balance positions.');
       }
       if (items.has(row.accountKey)) return toolFailure('DUPLICATE_ACCOUNTS', 'Each account should occur once.');
       items.set(row.accountKey, row);
@@ -80,7 +103,7 @@ async function summarizeBalances(args: BalanceScope, accounts: Item[]) {
       });
       for (const sibling of siblings) {
         const meta = index.byId.get(sibling.accountKey);
-        if (!meta || items.has(sibling.accountKey)) continue;
+        if (!meta || (!args.includeOffBalance && meta.offbalance) || items.has(sibling.accountKey)) continue;
         if (Array.from(items.keys()).some(key => containsAccount(index.byId.get(key)!, meta))) continue;
         items.set(sibling.accountKey, { ...row, accountKey: sibling.accountKey });
       }
@@ -122,10 +145,13 @@ async function summarizeBalances(args: BalanceScope, accounts: Item[]) {
     const comparison = compareMoney(differenceNcu, '0');
     return toolSuccess({
       source: 'ac_accountexsaldo_bal',
+      companyKey: company.companyKey,
       companyName: company.companyName,
+      companyScope: company.companyScope,
       dateEnd: args.dateEnd,
       rows,
       rowCount: rows.length,
+      ...(preset ? { preset } : {}),
       ...(covered ? { coverage: {
         availableNcu, requiredNcu, differenceNcu,
         status: comparison < 0 ? 'shortfall' : comparison > 0 ? 'surplus' : 'balanced',

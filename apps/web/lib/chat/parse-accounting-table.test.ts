@@ -149,3 +149,20 @@ describe('parseAccountingToolTable', () => {
     assert.match(table.title, /Карта счёта/);
   });
 });
+
+it('renders audited balances and changes from the same analytic scope', () => {
+  const report = { fieldLabel: 'Клиент', accountAlias: '62', comparison: {
+    dateBegin: '2025-11-30', dateEnd: '2025-12-31', current: { debitNcu: '31460105.0036' },
+    previous: { debitNcu: '32316615.6933' }, change: { debitNcu: '-856510.6897' },
+  } };
+  const table = parseAccountingToolTable('get_analytics_balance', JSON.stringify(report), 'comparison');
+  assert.deepEqual(table?.rows.map(row => row.debitNcu), ['32316615.6933','31460105.0036','-856510.6897']);
+});
+
+it('displays the monthly settlement amounts and branch membership before flattening detail rows', () => {
+  const report = { rows: [{ month: '2025-12', customerSettlements: { salesNcu: '48364015.54',
+    paymentsNcu: '48975875.18', revenueAccounts: ['90.1.1'], cashAccounts: ['51.2','52.1.1','55.11','57.4'] } }] };
+  const rows = parseAccountingToolTable('get_journal_order', JSON.stringify(report), 'settlements')?.rows;
+  assert.equal(rows?.[0]?.paymentsNcu, '48975875.18');
+  assert.equal(rows?.[0]?.cashAccounts, '51.2, 52.1.1, 55.11, 57.4');
+});

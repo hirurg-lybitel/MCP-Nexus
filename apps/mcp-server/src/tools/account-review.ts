@@ -14,6 +14,7 @@ import {
 import { resolveActiveChart } from '../lib/active-chart.js';
 import { readBalanceSnapshotDate } from '../lib/balance-snapshot-date.js';
 import { formatMoney } from '../lib/money.js';
+import { correspondenceTotals, customerSettlementBasis, customerSettlementFlows, retainedEarningsClosing } from '../lib/correspondence-totals.js';
 import { summarizeOperatingMovements } from '../lib/operating-summary.js';
 import {
   accountKeyParam,
@@ -66,6 +67,9 @@ const outputSchema = z.object({
   accountName: z.string().optional(),
   relatedSiblingAccounts: z.array(relatedSiblingAccountSchema).optional(),
   includedRelatedAccounts: z.boolean().optional(),
+  retainedEarningsClosing: z.record(z.string(), z.unknown()).optional(),
+  customerSettlements: z.record(z.string(), z.unknown()).optional(),
+  correspondenceTotals: z.array(z.record(z.string(), z.unknown())).optional(),
   operatingSummary: z.record(z.string(), z.unknown()).optional(),
   rows: z.array(z.record(z.string(), z.unknown())).optional(),
   rowCount: z.number().optional(),
@@ -100,6 +104,7 @@ export function registerAccountReviewTool(server: McpServer): void {
       title: 'Account analysis (анализ счёта)',
       description:
         'Account analysis (анализ счёта): period turnovers by correspondent account plus collapsed opening/closing saldo. ' +
+        'Use correspondenceTotals for each counterpart across all bank subaccounts, including both debit and credit. Individual detail rows cover only one account pair. ' +
         'Uses Gedemin account review rules. Long periods are aggregated in Firebird. Resolve accountKey via find_account. ' +
         'Use for correspondent turnovers over a period — NOT for debt/overpayment/DZ/KZ on a date (use get_balance; read totals.debitNcu and totals.creditNcu). ' +
         'saldo*DebitNcu / saldo*CreditNcu are collapsed sides without analytics (+ was debit, − was credit); turnover*Ncu sums row NCU. ' +
@@ -211,6 +216,7 @@ export function registerAccountReviewTool(server: McpServer): void {
         const end = splitSignedSaldo(raw.saldoEndNcu);
         const turnover = sumTurnover(rows);
 
+        const settlementBasis = customerSettlementBasis(nameIndex, params.accountKey);
         return toolSuccess({
           source: raw.source || 'tgdv_acct_acc_review',
           companyKey: params.companyKey,
@@ -235,6 +241,9 @@ export function registerAccountReviewTool(server: McpServer): void {
           turnoverCreditNcu: turnover.turnoverCreditNcu,
           relatedSiblingAccounts,
           includedRelatedAccounts: relatedKeys.length > 0,
+          correspondenceTotals: correspondenceTotals(rows),
+          retainedEarningsClosing: retainedEarningsClosing(account.name, rows),
+          ...(settlementBasis ? { customerSettlements: customerSettlementFlows(rows, settlementBasis) } : {}),
           operatingSummary: summarizeOperatingMovements([params.accountKey, ...relatedKeys], nameIndex, rows),
           rows,
           rowCount: rows.length,

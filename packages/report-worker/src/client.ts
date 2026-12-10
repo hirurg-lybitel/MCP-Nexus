@@ -34,6 +34,15 @@ export interface JournalOrderParams extends AccountCardParams {
   groupBy?: string;
 }
 
+// Tools construct short-lived clients while a Gedemin process can execute only one report at a time.
+let shared: { key: string; pool: WorkerPool } | undefined;
+
+function defaultPool(config: ReportWorkerConfig) {
+  const key = JSON.stringify([config.urls, config.token, config.timeoutMs, config.queueTimeoutMs]);
+  if (shared?.key !== key) shared = { key, pool: WorkerPool.fromConfig(config) };
+  return shared.pool;
+}
+
 export class ReportWorkerClient {
   private readonly pool: WorkerPool;
 
@@ -42,7 +51,7 @@ export class ReportWorkerClient {
     options: { pool?: WorkerPool; onHung?: WorkerHungHandler } = {}
   ) {
     this.pool =
-      options.pool ?? WorkerPool.fromConfig(config, options.onHung);
+      options.pool ?? (options.onHung ? WorkerPool.fromConfig(config, options.onHung) : defaultPool(config));
   }
 
   getPool(): WorkerPool {
@@ -105,6 +114,7 @@ export class ReportWorkerClient {
   }
 
   async runReportConfig(params: {
+    requestId?: string;
     configId: number;
     companyKey?: number;
     dateBegin?: string;
@@ -118,6 +128,7 @@ export class ReportWorkerClient {
       ? '/mcp/run_report_config_v2'
       : '/mcp/run_report_config';
     return this.pool.request(path, {
+      ...(params.requestId ? { requestId: params.requestId } : {}),
       configId: String(params.configId),
       ...(params.companyKey != null
         ? { companyKey: String(params.companyKey) }
