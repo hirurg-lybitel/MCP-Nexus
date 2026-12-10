@@ -101,6 +101,7 @@ export default function GPTAssistant({ active }: { active: boolean }) {
   const [showCommandMenu, setShowCommandMenu] = useState(false);
   const [commandFilter, setCommandFilter] = useState('');
   const [selectedPromptIndex, setSelectedPromptIndex] = useState(0);
+  const selectedOptionRef = useRef<HTMLButtonElement>(null);
   const [showArgsModal, setShowArgsModal] = useState(false);
   const [selectedPrompt, setSelectedPrompt] = useState<McpPrompt | null>(null);
 
@@ -131,10 +132,21 @@ export default function GPTAssistant({ active }: { active: boolean }) {
   const canAsk = Boolean(access?.openAiConfigured && !mcpKeyMissing && (!access.managed || isConnected));
 
   const filteredPrompts = useMemo(() => {
-    return prompts.filter((p) =>
-      p.name.toLowerCase().includes(commandFilter.toLowerCase())
+    const filter = commandFilter.toLowerCase();
+    return prompts.map((prompt) => {
+      const key = `promptDescriptions.${prompt.name}`;
+      const label = t(key);
+      return label === key ? prompt : { ...prompt, description: label };
+    }).filter(({ name, description }) =>
+      name.toLowerCase().includes(filter) || description?.toLowerCase().includes(filter)
     );
-  }, [prompts, commandFilter]);
+  }, [prompts, commandFilter, t]);
+
+  useEffect(() => {
+    if (active && showCommandMenu) {
+      selectedOptionRef.current?.scrollIntoView({ block: 'nearest' });
+    }
+  }, [active, showCommandMenu, selectedPromptIndex, filteredPrompts]);
 
   const hostTools = useMemo<Tool[]>(
     () =>
@@ -708,6 +720,7 @@ export default function GPTAssistant({ active }: { active: boolean }) {
                 {filteredPrompts.map((prompt, index) => (
                   <button
                     key={prompt.name}
+                    ref={index === selectedPromptIndex ? selectedOptionRef : undefined}
                     role="option"
                     id={'prompt-option-' + index}
                     aria-selected={index === selectedPromptIndex}
@@ -720,7 +733,7 @@ export default function GPTAssistant({ active }: { active: boolean }) {
                     onClick={() => handleSelectPrompt(prompt)}
                   >
                     <span className="font-medium text-white text-sm">
-                      {prompt.name}
+                      /{prompt.name}
                     </span>
                     {prompt.description && (
                       <span className="text-xs text-gray-400">

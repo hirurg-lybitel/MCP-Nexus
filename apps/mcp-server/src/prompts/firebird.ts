@@ -1,5 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
+import { accountingDemos } from './accounting-demos.js';
 
 const localeArg = z.enum(['en', 'ru', 'by']).optional()
   .describe('UI language for the prompt text (en, ru, by)');
@@ -41,4 +42,12 @@ export function registerFirebirdPrompts(server: McpServer) {
     };
     return userPrompt(text[locale]);
   });
+
+  for (const demo of accountingDemos) {
+    server.registerPrompt(demo.name, {
+      title: demo.title,
+      description: demo.description,
+      argsSchema: z.object({ locale: localeArg }),
+    }, ({ locale = 'en' }) => userPrompt(demo[locale]));
+  }
 }

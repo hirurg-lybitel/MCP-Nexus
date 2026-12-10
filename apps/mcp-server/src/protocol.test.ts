@@ -163,7 +163,36 @@ describe('mcp-server protocol smoke', () => {
       name: string;
       arguments?: Array<{ name: string; required?: boolean }>;
     }> }).prompts;
-    assert.deepEqual(prompts.map((prompt) => prompt.name).sort(), ['query_table_rows', 'query_table_rows_prompt']);
+    const demos = [
+      'cash_coverage', 'cost_drivers', 'document_activity', 'document_postings',
+      'saved_trial_balance', 'top_debtors',
+    ];
+    assert.deepEqual(
+      prompts.map((prompt) => prompt.name).sort(),
+      ['query_table_rows', 'query_table_rows_prompt', ...demos].sort()
+    );
+    for (const name of demos) {
+      const args = prompts.find((prompt) => prompt.name === name)?.arguments;
+      assert.deepEqual(args?.map((arg) => arg.name), ['locale'], name);
+      assert.ok(!args[0]?.required, name);
+
+      const texts = new Set<string>();
+      for (const locale of ['en', 'ru', 'by']) {
+        const reply = await promptRequest('prompts/get', { name, arguments: { locale } });
+        const { messages } = reply.result as { messages: Array<{ role: string; content: { type: string; text: string } }> };
+        assert.equal(messages.length, 1, name);
+        const [message] = messages;
+        assert.equal(message?.role, 'user', name);
+        assert.equal(message.content.type, 'text', name);
+        assert.match(message.content.text, locale === 'en' ? /[a-z]/i : /[а-яёіў]/i);
+        texts.add(message.content.text);
+        if (locale === 'en') {
+          const defaultReply = await promptRequest('prompts/get', { name });
+          assert.deepEqual(defaultReply.result, reply.result, name);
+        }
+      }
+      assert.equal(texts.size, 3, name);
+    }
     const argumentsForTable = prompts.find((prompt) => prompt.name === 'query_table_rows')?.arguments;
     assert.equal(argumentsForTable?.find((arg) => arg.name === 'tableName')?.required, true);
 

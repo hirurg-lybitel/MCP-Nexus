@@ -178,6 +178,14 @@
       "error": "Failed."
     }
   },
+  "promptDescriptions": {
+    "top_debtors": "The five customers who owe us the most",
+    "cash_coverage": "Do we have enough cash to pay our suppliers?",
+    "cost_drivers": "Which production costs grew the most in a month?",
+    "document_activity": "Chart document volume over six months",
+    "document_postings": "Trace a recent document to its debit and credit entries",
+    "saved_trial_balance": "Preview a saved Gedemin trial balance"
+  },
   "promptModal": {
     "title": "Enter arguments for /{{name}}",
     "required": "Required",
