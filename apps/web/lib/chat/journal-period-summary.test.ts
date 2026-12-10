@@ -39,3 +39,8 @@ it('retains independently sourced bank findings on missing-marker fallback', () 
   assert.equal(renderJournalTotals(findings + '\n\nВсего поступило 12 345,67 BYN.', new Set(['Итог из журнала']), amounts),
     findings + '\n\nИтог из журнала');
 });
+
+it('keeps the journal heading on a separate line when the model attaches the marker to prose', () => {
+  assert.equal(renderJournalTotals('Forecast.' + JOURNAL_TOTALS_MARKER + 'Details.', new Set(['Report'])),
+    'Forecast.\n\nReport\n\nDetails.');
+});

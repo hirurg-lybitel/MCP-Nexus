@@ -30,12 +30,21 @@ function asksForSupplierTaxCoverage(question: string) {
     !/(?:валют|соц|фсзн|страх|сотрудник|персонал|зарплат|кредитам|займ|кредитор\p{L}*\s+кроме|payroll|insurance|foreign|\b(?:50|52|55|66|67|69|70|76)\b)/iu.test(question);
 }
 
+function asksForGeneralOperatingCosts(question: string) {
+  return /(?:затрат|расход|costs?|spending)/iu.test(question) &&
+    /(?:сколько|сумм|how much|total)/iu.test(question) &&
+    /(?:уменьши|сократи|снизи|снижен|reduc|cut)/iu.test(question) &&
+    !/(?:по сч[её]т|себестоимост|налог|процент|по стать[еи]|конкретн|сч[её]т\S*\s*\d|\b(?:account|tax|interest)\b)/iu.test(question);
+}
+
 export function reportRequirements(question: string) {
   const priorityCollection = (text: string) =>
     /(?:покупател|клиент|customer|buyer)/iu.test(text) &&
     /(?:свя[зж]|очеред|приоритет|contact|priorit)/iu.test(text) &&
     /(?:вырос|рост|увелич|grew|growth|increas)/iu.test(text);
   const rules = [
+    { match: asksForGeneralOperatingCosts, name:'get_trial_balance', option:'preset', value:'operating_costs',
+      instruction:'For general operating cost reduction, start with get_trial_balance preset=operating_costs and the requested period. Quote the four selected accumulation branches, gross debit, internal transfers and external debit. Follow with cost article analysis for that scope. Separate subsequent sales expense recognition, overhead, and any alternative scopes explicitly.' },
     { match:priorityCollection, name:'get_balance', option:'compareFrom',
       instruction:'Use get_balance with compareFrom and dateEnd for the requested change in total buyer debt. Use the actual customer ledger; report comparison.change.debitNcu.' },
     { match:priorityCollection, name:'get_analytics_balance', option:'compareFrom',

@@ -69,7 +69,8 @@ export function renderJournalTotals(content: string, summaries: ReadonlySet<stri
   if (!summaries.size) return content;
   const block = [...summaries].join('\n\n');
   if (content.includes(JOURNAL_TOTALS_MARKER)) {
-    return content.replace(JOURNAL_TOTALS_MARKER, () => block).replaceAll(JOURNAL_TOTALS_MARKER, '').trim();
+    const [before, ...after] = content.split(JOURNAL_TOTALS_MARKER);
+    return [before.trimEnd(), block, after.join('').trimStart()].filter(Boolean).join('\n\n').trim();
   }
   // With no marker, replace prose containing handwritten monetary totals. Retain independent findings.
   const findings = content.split(/\n\s*\n/).filter(paragraph => {

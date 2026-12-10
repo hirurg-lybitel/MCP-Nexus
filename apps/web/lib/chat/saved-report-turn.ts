@@ -16,7 +16,7 @@ export class SavedReportSelection {
     for (const config of [...records(list.configs), ...records(list.suggestedConfigs)]) this.configs.set(String(config.id), config);
   }
 
-  validate(id: unknown): { error: string; code: string; candidates: unknown[] } | undefined {
+  validate(id: unknown) {
     const run = /(?:запуст\p{L}*|сформиру\p{L}*|постро\p{L}*|выполни\p{L}*|\brun\b|\bgenerate\b)(.*)/iu.exec(this.question);
     if (!run) return;
     const trial = /осв|оборот(?:но[-\s]сальдов|к)|trial balance/i;
@@ -32,7 +32,8 @@ export class SavedReportSelection {
     const pool = named.length ? named : configs.filter(config => config.className.toLowerCase() === desiredClass?.toLowerCase());
     const candidates = named.length || !pool.some(config => config.showInExplorer === 1) ? pool : pool.filter(config => config.showInExplorer === 1);
     if (candidates.some(config => String(config.id) === String(id))) return;
-    return { error: 'List and choose a saved configuration matching the requested report.', code: 'REPORT_SELECTION_MISMATCH',
+    return { executed: false, code: 'REPORT_SELECTION_MISMATCH',
+      message: 'Client skipped an unrelated configuration before calling the worker. Only the matching report was requested. Choose from candidates if it has not already been displayed.',
       candidates: candidates.map(({ id, name, className }) => ({ id, name, className })) };
   }
 }

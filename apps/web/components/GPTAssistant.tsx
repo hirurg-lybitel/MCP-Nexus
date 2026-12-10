@@ -425,7 +425,8 @@ export default function GPTAssistant({ active }: { active: boolean }) {
 
       const reportSelection = new SavedReportSelection(userMessage.content);
       const reportAttempts = new Map<string, string>();
-      const requiredReports = reportRequirements(userMessage.content).filter(rule => toolsForTurn.some(tool => tool.function.name === rule.name));
+      const requiredReports = reportRequirements(userMessage.content).filter(rule => toolsForTurn.some(tool =>
+        tool.function.name === rule.name && (!rule.option || Object.hasOwn(tool.function.parameters?.properties ?? {}, rule.option))));
       const requestedReports = new Set<string>();
       let workerUnavailable = false;
       const reportsShown: string[] = [];
@@ -512,8 +513,6 @@ export default function GPTAssistant({ active }: { active: boolean }) {
             updatePlan((plan) => markPlanStepRunning(plan, name));
             const input = JSON.parse(call.function.arguments) as Record<string, unknown>;
             const requirement = requiredReports.find(rule => rule.name === name);
-            if (requirement && (!requirement.option || (requirement.value === undefined
-              ? input[requirement.option] != null : input[requirement.option] === requirement.value))) requestedReports.add(name);
             toolMessage.toolInput = input;
             const sqlPresentation = name === AgentToolName.PresentQueryResult
               ? finalSql.present(input) ?? (reportsShown.length && !input.sql ? {
@@ -529,9 +528,14 @@ export default function GPTAssistant({ active }: { active: boolean }) {
                 continue;
               }
               const mismatch = reportSelection.validate(input.configId);
-              result = mismatch ? JSON.stringify(mismatch) : workerUnavailable ? JSON.stringify({ error: 'Worker unavailable for this turn' })
+              if (mismatch) {
+                if (reportsShown.length) duplicateCalls++;
+                conversation.push({ role: 'tool', tool_call_id: call.id, content: JSON.stringify(mismatch) });
+                continue;
+              }
+              result = workerUnavailable ? JSON.stringify({ error: 'Worker unavailable for this turn' })
                 : await processTool(name, { ...input, requestId: crypto.randomUUID?.() }, signal);
-              if (!mismatch) reportAttempts.set(key, result);
+              reportAttempts.set(key, result);
               const report = JSON.parse(result);
               workerUnavailable ||= ['WORKER_TIMEOUT','WORKER_QUEUE_TIMEOUT','WORKER_UNAVAILABLE'].includes(report?.code);
               if (!report.error && Array.isArray(report.rows)) {
@@ -568,6 +572,8 @@ export default function GPTAssistant({ active }: { active: boolean }) {
               });
             }
             const failed = result.startsWith('{') && Boolean(JSON.parse(result)?.error);
+            if (!failed && requirement && (!requirement.option || (requirement.value === undefined
+              ? input[requirement.option] != null : input[requirement.option] === requirement.value))) requestedReports.add(name);
             toolFailed ||= failed;
             if (!failed && !plan && (name !== AgentToolName.PresentQueryResult || table || (sqlPresentation && !sqlPresentation.error))) {
               updatePlan((currentPlan) => markPlanStepCompleted(currentPlan, name));

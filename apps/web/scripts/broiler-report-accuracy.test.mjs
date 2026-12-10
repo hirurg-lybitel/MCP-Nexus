@@ -110,4 +110,10 @@ describe('Broiler accounting reports through the web client SDK', { skip: !endpo
     assert.deepEqual(r.rows.map(row=>row.accountAlias),['51','60','68']);
     assert.equal(r.coverage.differenceNcu,'-17589651.5597');
   });
+  it('separates operating cost accumulation and internal transfers from expense recognition on sales', async () => {
+    const r = await report('get_trial_balance',{ preset:'operating_costs', ...december });
+    assert.deepEqual(r.transferBreakdown.accountAliases,['20','25','26','44']);
+    assert.deepEqual([r.transferBreakdown.grossDebitNcu,r.transferBreakdown.internalDebitNcu,r.transferBreakdown.externalDebitNcu],
+      ['118577412.6643','4841023.7347','113736388.9296']);
+  });
 });

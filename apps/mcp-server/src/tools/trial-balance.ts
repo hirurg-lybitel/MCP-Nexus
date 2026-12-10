@@ -43,6 +43,7 @@ import { resolveWorkingCompany } from '../lib/working-company.js';
 const MAX_SNAPSHOT_LOOKBACK_DAYS_FOR_WORKER = 365;
 
 const inputSchema = z.object({
+  preset: z.literal('operating_costs').optional().describe('Break down the active chart branches for main production, manufacturing overhead, administration and selling costs, with transfers between these branches removed from external debit. Use for general questions about period costs. Do not mix accumulation with subsequent expense recognition on sales accounts.'),
   withTransferBreakdown: z.boolean().optional().describe('For costs across selected accountAliases, return gross debit, transfers between selected accounts and debit from external accounts. This is a posting breakdown, not a financial statement expense total.'),
   companyKey: companyKeyParam,
   dateBegin: isoDateParam('Period start'),
@@ -491,12 +492,30 @@ export function registerTrialBalanceTool(server: McpServer): void {
           accountKey = account.accountKey;
         }
 
-        const accountAliases = args.accountAliases?.map((s) => s.trim()).filter(Boolean);
+        let accountAliases = args.accountAliases?.map((s) => s.trim()).filter(Boolean);
+        if (args.preset === 'operating_costs') {
+          if (accountAliases?.length || args.accountKey != null || args.includeOffBalance) return toolFailure('AMBIGUOUS_SCOPE', 'Choose either the operating costs preset or an explicit account scope');
+          const index = await loadAccountNameIndex(db, accountKey);
+          const roles = [
+            /^(?:основное производство|main production)$/iu,
+            /^(?:общепроизводственные расходы|manufacturing overhead)$/iu,
+            /^(?:общехозяйственные расходы|administrative overhead)$/iu,
+            /^(?:расходы на реализацию|selling expenses)$/iu,
+          ];
+          accountAliases = [];
+          for (const role of roles) {
+            const matches = [...index.byId.values()].filter(account => !account.offbalance && role.test(account.name.trim()));
+            // Use the top-level balance-sheet branch. Expense recognition subaccounts can have the same display name.
+            const roots = matches.filter(account => /^\d+$/.test(account.alias));
+            if (roots.length !== 1) return toolFailure('ACCOUNT_SCOPE_REQUIRED', 'Resolve explicit cost branches in the active chart for this organization');
+            accountAliases.push(roots[0]!.alias);
+          }
+        }
         if (args.withTransferBreakdown && !accountAliases?.length) {
           return toolFailure('ACCOUNT_SCOPE_REQUIRED', 'Select accountAliases for the transfer breakdown.');
         }
         const params: TrialBalanceParams = {
-          withTransferBreakdown: args.withTransferBreakdown,
+          withTransferBreakdown: args.preset === 'operating_costs' || args.withTransferBreakdown,
           companyKey: company.companyKey,
           companyName: company.companyName,
           companyScope: company.companyScope,
