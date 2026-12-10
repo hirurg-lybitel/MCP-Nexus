@@ -42,7 +42,9 @@ import { JOURNAL_TOTALS_INSTRUCTION, JOURNAL_TOTALS_MARKER, collectReportAmounts
 import { buildSystemPrompt, SQL_RESULT_EXPLANATION } from '@/lib/chat/system-prompt';
 import { TurnUsageAccumulator } from '@/lib/chat/turn-usage';
 import { projectToolResultForModel } from '@/lib/agent/agent-tool-projector';
-import { reportRequirements } from '@/lib/chat/report-intent';
+import { reportRequirements, simpleCoverageDate } from '@/lib/chat/report-intent';
+import { documentCostSummary } from '@/lib/chat/document-cost-summary';
+import { reportReceipt } from '@/lib/chat/report-receipt';
 import { FinancialComparison, calendarComparisonHint, financialComparisonIntent } from '@/lib/chat/financial-comparison';
 import { BalanceScopeSummary } from '@/lib/chat/balance-scope-summary';
 import { SavedReportSelection } from '@/lib/chat/saved-report-turn';
@@ -435,12 +437,18 @@ export default function GPTAssistant({ active }: { active: boolean }) {
       const requestedReports = new Set<string>();
       let workerUnavailable = false;
       const reportsShown: string[] = [];
+      const receipts = new Set<string>();
+      const coverageDate = !earlier.length && !domainContext?.trim() &&
+        requiredReports.some(r => r.value === 'current_bank_suppliers_taxes') ? simpleCoverageDate(userMessage.content) : undefined;
+      let completedReport: string | undefined;
+      const wantsRankedJournal = /крупн|наибольш|лидир|топ|largest|leading|top\b/iu.test(userMessage.content);
       let toolFailed = false;
 
-      async function requestChoice(finalOnly = false, requiredTool?: string) {
+      async function fetchChoice(finalOnly = false, requiredTool?: string) {
         const messages = [...conversation];
         if (comparison) messages.push({ role: 'system', content: comparison.instruction });
         for (const rule of requiredReports) messages.push({ role: 'system', content: rule.instruction });
+        if (receipts.size) messages.push({ role: 'system', content: 'The client will insert the following verified report facts at [[report_facts]]. Put that marker on its own line. Do not repeat amounts in it. Add only other requested analysis.\n' + [...receipts].join('\n') });
         const scopes = balanceScopes.render(locale);
         if (scopes) messages.push({ role: 'system', content: 'Keep each amount tied to the exact balance scope below. The client will show this reconciliation alongside your conclusions.\n' + scopes });
         if (finalSql.hasRows()) messages.push({ role: 'system', content: SQL_RESULT_EXPLANATION });
@@ -466,7 +474,7 @@ export default function GPTAssistant({ active }: { active: boolean }) {
             window.location.reload();
           }
           if (response.status === 401 || response.status === 403) throw new ChatRequestError('chat.requestAuth');
-          if (response.status === 502 || response.status === 503) throw new ChatRequestError('chat.modelUnavailable');
+          if ([408, 500, 502, 503, 504].includes(response.status)) throw new ChatRequestError('chat.modelUnavailable');
           if (response.status === 429) throw new ChatRequestError('chat.requestRateLimit');
           throw new ChatRequestError('chat.requestFailed');
         }
@@ -475,8 +483,21 @@ export default function GPTAssistant({ active }: { active: boolean }) {
         signal.throwIfAborted();
         turnUsage.recordApiUsage(data.usage, GPT_MODEL_GENERAL.model);
         const choice = data.choices?.[0];
-        if (!choice?.message) throw new ChatRequestError('chat.requestFailed');
+        if (!choice?.message || (!choice.message.tool_calls?.length && !choice.message.content?.trim() &&
+            choice.finish_reason !== 'content_filter')) throw new ChatRequestError('chat.modelUnavailable');
         return choice;
+      }
+
+      async function requestChoice(finalOnly = false, requiredTool?: string) {
+        try {
+          return await fetchChoice(finalOnly, requiredTool);
+        } catch (error) {
+          signal.throwIfAborted();
+          if (!(error instanceof TypeError || error instanceof SyntaxError ||
+              (error instanceof ChatRequestError && error.translationKey === 'chat.modelUnavailable'))) throw error;
+          // Repeat only this model request. Completed accounting calls remain in the conversation.
+          return fetchChoice(finalOnly, requiredTool);
+        }
       }
 
       async function chooseNext(finalOnly = false) {
@@ -492,7 +513,11 @@ export default function GPTAssistant({ active }: { active: boolean }) {
         return requestChoice(false, missing.name);
       }
 
-      let choice = await chooseNext();
+      let choice: ChatCompletion.Choice = coverageDate ? {
+        index: 0, logprobs: null, finish_reason: 'tool_calls', message: { role: 'assistant', content: null, refusal: null,
+          tool_calls: [{ type: 'function', id: crypto.randomUUID(), function: { name: 'compare_cash_coverage',
+            arguments: JSON.stringify({ preset: 'current_bank_suppliers_taxes', dateEnd: coverageDate }) } }] },
+      } : await chooseNext();
       while (choice.finish_reason === 'tool_calls' && choice.message.tool_calls?.length) {
         const proposed = choice.message.tool_calls.filter((call) => call.type === 'function');
         const calls = comparison?.bindCalls(proposed) ?? proposed;
@@ -525,6 +550,11 @@ export default function GPTAssistant({ active }: { active: boolean }) {
             updatePlan((plan) => markPlanStepRunning(plan, name));
             const input = JSON.parse(call.function.arguments) as Record<string, unknown>;
             const requirement = requiredReports.find(rule => rule.name === name);
+            if (requirement?.documentCauses) input.includeDocumentEvidence = true;
+            if (requirement?.option === 'includeAnnualClosing') {
+              input.includeAnnualClosing = true;
+              input.includeRelatedAccounts = true;
+            }
             toolMessage.toolInput = input;
             const sqlPresentation = name === AgentToolName.PresentQueryResult
               ? finalSql.present(input) ?? (reportsShown.length && !input.sql ? {
@@ -560,6 +590,25 @@ export default function GPTAssistant({ active }: { active: boolean }) {
             if (name === 'list_report_configs') reportSelection.recordList(JSON.parse(result));
             balanceScopes.capture(name, result);
             comparison?.capture(name, result);
+            if ((name === 'get_trial_balance' && /осв|оборотно.сальдов|trial balance/iu.test(userMessage.content)) ||
+                name === 'compare_cash_coverage' || name === 'get_account_analysis') {
+              const receipt = reportReceipt(name, result, locale);
+              if (receipt) {
+                receipts.add(receipt);
+                if (coverageDate && name === 'compare_cash_coverage') completedReport = receipt;
+              }
+            }
+            if (requirement?.documentCauses) {
+              const summary = documentCostSummary(result, locale);
+              if (summary) {
+                receipts.add(summary);
+                // This report answers cost ranking, documented quantities, unit values and the first check per article.
+                // Preserve additional requests for supplier breakdowns, forecasts, visualizations or other reports.
+                if (requiredReports.length === 1 && /по каждой стать|по каждому пункту|for each (?:article|category)/iu.test(userMessage.content) &&
+                    !/поставщик|прогноз|график|диаграмм|по цехам|по подразделени|помесячно|план экономии|forecast|chart|by department/iu.test(userMessage.content))
+                  completedReport = summary;
+              }
+            }
             if (comparison?.tool === name) requestedReports.add(name);
             signal.throwIfAborted();
             turnUsage.recordToolCall(name);
@@ -575,7 +624,7 @@ export default function GPTAssistant({ active }: { active: boolean }) {
               chat.updateMessages((messages) => messages.filter((message) => message.id !== planId));
               entries.push({ id: planId, role: 'assistant', content: '', timestamp: time, planData: plan, isUiMessage: true });
             }
-            for (const { suffix, data } of accountingReportViews(name, result, table)) {
+            for (const { suffix, data } of accountingReportViews(name, result, table, wantsRankedJournal)) {
               entries.push({
                 id: 'table-' + id + '-' + call.id + suffix,
                 role: 'assistant',
@@ -615,13 +664,13 @@ export default function GPTAssistant({ active }: { active: boolean }) {
             content: modelResult,
           });
         }
-        if (comparison?.result) break;
+        if (comparison?.result || completedReport) break;
         try {
           choice = await chooseNext(duplicateCalls === calls.length);
         } catch (error) {
           signal.throwIfAborted();
-          if (!reportsShown.length || (error instanceof ChatRequestError && error.translationKey === 'chat.requestAuth')) throw error;
-          choice = { ...choice, finish_reason: 'stop', message: { ...choice.message, content: reportsShown.join('\n'), tool_calls: undefined } };
+          if ((!reportsShown.length && !receipts.size) || (error instanceof ChatRequestError && error.translationKey === 'chat.requestAuth')) throw error;
+          choice = { ...choice, finish_reason: 'stop', message: { ...choice.message, content: '', tool_calls: undefined } };
         }
       }
 
@@ -650,7 +699,11 @@ export default function GPTAssistant({ active }: { active: boolean }) {
           signal.throwIfAborted(); // The completed report can still be displayed if rewriting fails.
         }
       }
-      const finalContent = [comparison?.result ?? renderJournalTotals(content, journalSummaries, reportAmounts), balanceScopes.render(locale),
+      const receiptBlock = [...receipts].join('\n\n');
+      const hasReceiptMarker = content.includes('[[report_facts]]');
+      content = content.replace('[[report_facts]]', () => receiptBlock).replaceAll('[[report_facts]]', '');
+      const finalContent = [completedReport ?? comparison?.result ?? renderJournalTotals(content, journalSummaries, reportAmounts), balanceScopes.render(locale),
+        ...[...receipts].filter(receipt => !completedReport && !hasReceiptMarker && !content.includes(receipt)),
         ...reportsShown.filter(receipt => !content.includes(receipt))]
         .filter(Boolean).join('\n\n') || t('chat.noResponse');
       chat.appendTurnMessages(id, [{

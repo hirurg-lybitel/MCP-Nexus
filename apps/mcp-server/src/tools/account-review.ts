@@ -33,6 +33,7 @@ import { mapDbError, toolFailure, toolSuccess } from '../lib/tool-result.js';
 import { resolveWorkingCompany } from '../lib/working-company.js';
 
 const inputSchema = z.object({
+  includeAnnualClosing: z.boolean().optional().describe('For company-wide annual profit, include the net transfer from the profit and loss ledger to retained earnings for the same calendar year and company.'),
   companyKey: companyKeyParam,
   dateBegin: isoDateParam('Period start'),
   dateEnd: isoDateParam('Period end'),
@@ -71,6 +72,7 @@ const outputSchema = z.object({
   customerSettlements: z.record(z.string(), z.unknown()).optional(),
   correspondenceTotals: z.array(z.record(z.string(), z.unknown())).optional(),
   operatingSummary: z.record(z.string(), z.unknown()).optional(),
+  annualClosing: z.record(z.string(), z.unknown()).optional(),
   rows: z.array(z.record(z.string(), z.unknown())).optional(),
   rowCount: z.number().optional(),
   dataCutoff: z.string().nullable().optional(),
@@ -161,14 +163,15 @@ export function registerAccountReviewTool(server: McpServer): void {
         const closeDate = periodDays >= LONG_REVIEW_DAYS || relatedKeys.length > 0
           ? await readBalanceSnapshotDate(db).catch(() => null)
           : null;
-        if (closeDate) {
-          const scope = await db.executeSql.run(accountReviewAccountsSql(params, relatedKeys), undefined, { applyRowLimit: false });
+        async function sqlReview(accountKey: number, siblings: number[], snapshot: string) {
+          const review = { ...params, accountKey };
+          const scope = await db.executeSql.run(accountReviewAccountsSql(review, siblings), undefined, { applyRowLimit: false });
           const accountKeys = scope.rows.map((row) => Number(row.ID)).filter((id) => Number.isSafeInteger(id) && id > 0);
-          const result = await db.executeSql.run(buildAccountReviewSql(params, closeDate, accountKeys), undefined, {
+          const result = await db.executeSql.run(buildAccountReviewSql(review, snapshot, accountKeys), undefined, {
             applyRowLimit: false,
           });
           const [balance, ...lines] = result.rows;
-          raw = {
+          return {
             source: 'ac_entry_review_sql',
             saldoBeginNcu: formatMoney(balance?.OPENING),
             saldoEndNcu: formatMoney(balance?.CLOSING),
@@ -179,6 +182,9 @@ export function registerAccountReviewTool(server: McpServer): void {
               ncuCredit: formatMoney(row.NCU_CREDIT),
             })),
           };
+        }
+        if (closeDate) {
+          raw = await sqlReview(params.accountKey, relatedKeys, closeDate);
         } else {
           if (relatedKeys.length) {
             return toolFailure('CLOSEDATE_UNAVAILABLE', 'A combined account analysis requires the balance snapshot date. Query each branch separately.');
@@ -217,6 +223,21 @@ export function registerAccountReviewTool(server: McpServer): void {
         const turnover = sumTurnover(rows);
 
         const settlementBasis = customerSettlementBasis(nameIndex, params.accountKey);
+        const operatingSummary = summarizeOperatingMovements([params.accountKey, ...relatedKeys], nameIndex, rows);
+        let annualClosing;
+        if (args.includeAnnualClosing && operatingSummary && closeDate && params.withSubAccounts &&
+            params.dateBegin.endsWith('-01-01') && params.dateEnd === params.dateBegin.slice(0, 4) + '-12-31') {
+          const ledgers = [...nameIndex.byId].filter(([, a]) => !a.offbalance && /^(прибыли и убытки|profit and loss)$/iu.test(a.name.trim()));
+          if (ledgers.length === 1) {
+            const [key, ledger] = ledgers[0]!;
+            const siblings = chart.ok ? await findRelatedSiblingAccounts(db, { accountKey: key, chartRootId: chart.accountKey, alias: ledger.alias }) : [];
+            const closingReview = await sqlReview(key, siblings.map(s => s.accountKey), closeDate);
+            const closing = retainedEarningsClosing(ledger.name, closingReview.rows.map(row => ({
+              ...row, corrAccountName: lookupAccountName(nameIndex, row.corrAlias),
+            })));
+            if (closing) annualClosing = { accountAlias: ledger.alias, ...closing };
+          }
+        }
         return toolSuccess({
           source: raw.source || 'tgdv_acct_acc_review',
           companyKey: params.companyKey,
@@ -244,7 +265,7 @@ export function registerAccountReviewTool(server: McpServer): void {
           correspondenceTotals: correspondenceTotals(rows),
           retainedEarningsClosing: retainedEarningsClosing(account.name, rows),
           ...(settlementBasis ? { customerSettlements: customerSettlementFlows(rows, settlementBasis) } : {}),
-          operatingSummary: summarizeOperatingMovements([params.accountKey, ...relatedKeys], nameIndex, rows),
+          operatingSummary, annualClosing,
           rows,
           rowCount: rows.length,
         });

@@ -41,8 +41,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
   }
 
-  const { messages, tools } = body as Record<string, unknown>;
-  const params = { ...GPT_MODEL_GENERAL, messages, tools };
+  const { messages, tools, tool_choice } = body as Record<string, unknown>;
+  if (tool_choice !== undefined && (!tool_choice || typeof tool_choice !== 'object' ||
+      !('type' in tool_choice) || tool_choice.type !== 'function' || !('function' in tool_choice) ||
+      !tool_choice.function || typeof tool_choice.function !== 'object' || !('name' in tool_choice.function) ||
+      typeof tool_choice.function.name !== 'string' || !Array.isArray(tools) ||
+      !tools.some(t => t?.type === 'function' && t.function?.name === (tool_choice.function as { name: string }).name))) {
+    return NextResponse.json({ error: 'Requested function is not in the tool list' }, { status: 400 });
+  }
+  const params = { ...GPT_MODEL_GENERAL, messages, tools, tool_choice };
   const project = process.env.OPENAI_PROJECT_KEY?.trim();
   const proxyKey = !isManagedLanWebRequest(request) && process.env.OPENAI_SECURITY_KEY?.trim();
   const headers = new Headers({ 'Content-Type': 'application/json' });

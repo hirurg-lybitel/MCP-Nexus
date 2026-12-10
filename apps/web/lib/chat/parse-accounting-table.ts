@@ -226,7 +226,7 @@ export function isAccountingTableTool(toolName: string): boolean {
   return Object.prototype.hasOwnProperty.call(ACCOUNTING_ROW_SOURCES, toolName);
 }
 
-type AccountingView = 'main' | 'correspondence' | 'financial' | 'coverage' | 'aggregates' | 'priority' | 'settlements' | 'comparison' | 'transfers' | 'payments';
+type AccountingView = 'main' | 'correspondence' | 'topDebit' | 'topCredit' | 'financial' | 'coverage' | 'aggregates' | 'priority' | 'settlements' | 'comparison' | 'transfers' | 'payments';
 
 const reportViews: Record<string, AccountingView[]> = {
   get_trial_balance: ['transfers','aggregates','main'],
@@ -239,8 +239,9 @@ const reportViews: Record<string, AccountingView[]> = {
   compare_cash_coverage: ['coverage','main'],
 };
 
-export function accountingReportViews(toolName: string, result: string, main: TableDisplayData | null) {
-  const views = reportViews[toolName] ?? ['main'];
+export function accountingReportViews(toolName: string, result: string, main: TableDisplayData | null, rankedJournal = false) {
+  const views: AccountingView[] = rankedJournal && toolName === 'get_journal_order'
+    ? ['topDebit', 'topCredit', ...reportViews.get_journal_order!] : reportViews[toolName] ?? ['main'];
   let report: Record<string, unknown> | undefined;
   if (views.length > 1) {
     try { report = asRecord(JSON.parse(result)) ?? undefined; } catch { /* No report to display. */ }
@@ -280,6 +281,16 @@ export function parseAccountingToolTable(
     : [];
   let rowObjects: Record<string, unknown>[] | null;
   switch (view) {
+    case 'topDebit':
+    case 'topCredit': {
+      const side = view === 'topDebit' ? 'ncuDebit' : 'ncuCredit';
+      rowObjects = (Array.isArray(record.rows) ? record.rows : []).flatMap(period =>
+        (pickRowArray(period, [view]) ?? []).map((r, i) => ({
+          ...(period.month ? { month: period.month } : {}), rank: i + 1,
+          corrAlias: r.corrAlias, corrAccountName: r.corrAccountName, [side]: r[side],
+        })));
+      break;
+    }
     case 'correspondence': rowObjects = journalCorrespondence(record); break;
     case 'financial': rowObjects = financialRows(record); break;
     case 'payments': {
@@ -356,6 +367,8 @@ export function parseAccountingToolTable(
 
   return {
     title: view === 'correspondence' ? `${source.title(record)} · корреспонденции`
+      : view === 'topDebit' ? source.title(record) + ' · Крупнейшие дебетовые обороты'
+      : view === 'topCredit' ? source.title(record) + ' · Крупнейшие кредитовые обороты'
       : view === 'financial' ? 'Показатели текущей деятельности'
       : view === 'transfers' ? [source.title(record), record.companyName, 'Переносы между счетами в нац. валюте'].filter(Boolean).join(' · ')
       : view === 'comparison' ? [source.title(record), record.companyName, 'Сравнение сальдо в нац. валюте'].filter(Boolean).join(' · ')

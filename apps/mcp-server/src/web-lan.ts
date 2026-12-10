@@ -32,7 +32,13 @@ export function webLanHandler(options: {
       return;
     }
 
-    if (!await authorize(req, res, client, origin.origin)) return;
+    try {
+      if (!await authorize(req, res, client, origin.origin)) return;
+    } catch {
+      if (!res.headersSent) res.writeHead(503, { 'Cache-Control': 'no-store', 'Retry-After': '1' });
+      res.end('Session service unavailable');
+      return;
+    }
 
     const headers = endToEndHeaders(req.headers);
     // Pass the authenticated identity to the local web API in its existing format.

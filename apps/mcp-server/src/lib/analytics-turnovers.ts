@@ -14,11 +14,11 @@ export type TurnoverScope = {
   comparison: Period;
 };
 
-function inPeriod(period: Period) {
+export function inPeriod(period: Period) {
   return `e.entrydate >= DATE '${period.dateBegin}' AND e.entrydate < DATE '${nextSaldoDate(period.dateEnd)}'`;
 }
 
-function movementFilter(scope: TurnoverScope) {
+export function movementFilter(scope: TurnoverScope) {
   return `e.accountkey IN (${scope.accountKeys.join(', ')})
     AND ${companyPredicate('e', scope)}
     AND e.accountpart = '${scope.side === 'debit' ? 'D' : 'C'}'

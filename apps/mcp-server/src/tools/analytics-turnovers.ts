@@ -5,6 +5,7 @@ import { loadAccountNameIndex } from '../lib/account-names.js';
 import { resolveAnalyticsField } from '../lib/analytics-field.js';
 import { compareAnalyticsTurnoversSql, type TurnoverScope } from '../lib/analytics-turnovers.js';
 import { discoverCostArticleFields } from '../lib/cost-article-field.js';
+import { costDocumentEvidence } from '../lib/cost-documents.js';
 import { formatMoney, subMoney } from '../lib/money.js';
 import {
   accountKeyParam,
@@ -24,6 +25,7 @@ const periodSchema = z.object({
 });
 
 const inputSchema = z.object({
+  includeDocumentEvidence: z.boolean().optional().describe('For explanations of cost changes, include quantities, posting amounts and accounting values per unit for the ranked articles from matched material write-off and distribution documents.'),
   accountKeys: z.array(accountKeyParam).min(1).max(100).optional()
     .describe('Explicitly selected accounts from the active chart. Use a preset instead for the main production ledger.'),
   preset: z.literal('main_production').optional().describe('Resolve the balance-sheet main production account including its children. For general production cost rankings use this scope first; analyze explicitly requested overhead or other branches separately.'),
@@ -46,6 +48,7 @@ const amounts = z.object({
 });
 
 const outputSchema = z.object({
+  documentEvidence: z.array(z.record(z.string(), z.unknown())).optional(),
   ...companyOutputFields,
   companyKey: z.number().optional(),
   accountKeys: z.array(z.number()).optional(),
@@ -192,7 +195,10 @@ FROM "${refTable}" t WHERE t.id IN (${ids.join(', ')})
       const leaders = result.rows.filter((row) => row.ARTICLE != null);
       const values = leaders.map((row) => String(row.ARTICLE).trim());
       const names = await lookupNames(field.meta.fieldName, values);
+      const evidence = args.includeDocumentEvidence
+        ? await costDocumentEvidence(db, scope, field.meta.fieldName, values) : undefined;
       return toolSuccess({
+        documentEvidence: evidence,
         companyKey: scope.companyKey,
         companyName: company.companyName,
         companyScope: company.companyScope,

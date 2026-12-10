@@ -1,10 +1,9 @@
-import { randomBytes } from 'node:crypto';
+import { WebSessions } from './web-sessions.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AuthFailureLimiter, loadAuthRateLimitOptions, validateMcpApiKey } from './auth.js';
 
 const sessionCookieName = '__Host-mcp_nexus_session';
 const cookieAttributes = 'Path=/; Secure; HttpOnly; SameSite=Strict';
-const sessionLifetimeMs = 8 * 60 * 60 * 1000;
 const pagePaths = new Set(['/chat', '/settings', '/about']);
 const noCache = { 'Cache-Control': 'no-store' };
 
@@ -85,7 +84,7 @@ function nextPage(candidate: string | null, fallback = '/chat') {
 
 export function createLanWebAccess(apiKey: string) {
   const limiter = new AuthFailureLimiter(loadAuthRateLimitOptions());
-  const sessions = new Map<string, number>();
+  const sessions = new WebSessions(apiKey);
 
   return async (req: IncomingMessage, res: ServerResponse, client: string, origin: string): Promise<boolean> => {
     let url: URL;
@@ -99,9 +98,7 @@ export function createLanWebAccess(apiKey: string) {
 
     const cookie = req.headers.cookie?.split(';').map((field) => field.trim())
       .find((field) => field.startsWith(`${sessionCookieName}=`))?.slice(sessionCookieName.length + 1);
-    const now = Date.now();
-    const hasSession = Boolean(cookie && (sessions.get(cookie) ?? 0) > now);
-    if (cookie && !hasSession) sessions.delete(cookie);
+    const hasSession = sessions.has(cookie, origin);
 
     if (url.pathname === '/login' && req.method === 'GET') {
       const next = nextPage(url.searchParams.get('next'));
@@ -110,7 +107,7 @@ export function createLanWebAccess(apiKey: string) {
       return false;
     }
     if (url.pathname === '/logout' && req.method === 'POST') {
-      if (cookie) sessions.delete(cookie);
+      sessions.revoke(cookie, origin);
       redirect(res, '/login', `${sessionCookieName}=; Max-Age=0; ${cookieAttributes}`);
       return false;
     }
@@ -134,13 +131,8 @@ export function createLanWebAccess(apiKey: string) {
         return false;
       }
       limiter.recordSuccess(client);
-      if (cookie) sessions.delete(cookie);
-      const issuedAt = Date.now();
-      for (const [id, expiry] of sessions) {
-        if (expiry <= issuedAt) sessions.delete(id);
-      }
-      const session = randomBytes(32).toString('base64url');
-      sessions.set(session, issuedAt + sessionLifetimeMs);
+      sessions.revoke(cookie, origin);
+      const session = sessions.issue(origin);
       redirect(res, next, `${sessionCookieName}=${session}; ${cookieAttributes}`);
       return false;
     }
