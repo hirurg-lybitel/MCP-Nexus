@@ -28,6 +28,11 @@ const workingCapitalRoles = [
 ] as const;
 
 type Item = z.infer<typeof itemSchema> & { group?: 'available' | 'required' };
+const coverageRoles = [
+  { role: 'currentBank', measure: 'net', group: 'available', name: /^(?:расч[её]тны[йе] сч[её]т(?:а)?|current bank accounts?)$/i },
+  { role: 'suppliers', measure: 'credit', group: 'required', name: workingCapitalRoles[2].name },
+  { role: 'taxes', measure: 'credit', group: 'required', name: /^(?:расч[её]ты по налогам и сборам|расч[её]ты с бюджетом|tax(?:es)? payable)$/i },
+] as const;
 
 function containsAccount(parent: AccountMeta, child: AccountMeta): boolean {
   return parent.left != null && parent.right != null && child.left != null && child.right != null
@@ -56,13 +61,17 @@ export function registerBalanceSummaryTool(server: McpServer): void {
       'Resolve account IDs with find_account first and use coverage.status and differenceNcu for the answer.',
     annotations: { readOnlyHint: true },
     inputSchema: balanceScope.extend({
-      cashAccountKeys: z.array(accountKeyParam).min(1).max(10),
-      liabilityAccountKeys: z.array(accountKeyParam).min(1).max(10),
+      cashAccountKeys: z.array(accountKeyParam).min(1).max(10).optional(),
+      liabilityAccountKeys: z.array(accountKeyParam).min(1).max(10).optional(),
+      preset: z.literal('current_bank_suppliers_taxes').optional().describe('Current bank accounts against supplier and tax credit balances only; exclude FX, payroll and social insurance. For any explicitly different scope, supply both lists instead.'),
     }),
-  }, args => summarizeBalances(args, [
-    ...args.cashAccountKeys.map((accountKey): Item => ({ accountKey, measure: 'net', group: 'available' })),
-    ...args.liabilityAccountKeys.map((accountKey): Item => ({ accountKey, measure: 'credit', group: 'required' })),
-  ]));
+  }, args => {
+    if (!args.preset && (!args.cashAccountKeys || !args.liabilityAccountKeys)) return toolFailure('ACCOUNT_SCOPE_REQUIRED', 'Supply both cash and liability accounts, or a supported preset');
+    return summarizeBalances(args, [
+      ...(args.cashAccountKeys ?? []).map((accountKey): Item => ({ accountKey, measure: 'net', group: 'available' })),
+      ...(args.liabilityAccountKeys ?? []).map((accountKey): Item => ({ accountKey, measure: 'credit', group: 'required' })),
+    ], args.preset);
+  });
 }
 
 async function summarizeBalances(args: BalanceScope, accounts: Item[], preset?: string) {
@@ -76,11 +85,12 @@ async function summarizeBalances(args: BalanceScope, accounts: Item[], preset?: 
     const index = await loadAccountNameIndex(db, chart.accountKey);
     if (preset) {
       if (accounts.length) return toolFailure('AMBIGUOUS_SCOPE', 'Choose either a preset or explicit accounts.');
-      for (const role of workingCapitalRoles) {
+      const roles = preset === 'current_bank_suppliers_taxes' ? coverageRoles : workingCapitalRoles;
+      for (const role of roles) {
         const matches = [...index.byId.entries()].filter(([, account]) => !account.offbalance && role.name.test(account.name.trim()));
         const roots = matches.filter(([id, node]) => !matches.some(([otherId, other]) => id !== otherId && containsAccount(other, node)));
         if (roots.length !== 1) return toolFailure('ACCOUNT_SCOPE_REQUIRED', 'Resolve explicit accounts for ' + role.role + ' in the active chart.');
-        accounts.push({ accountKey: roots[0]![0], measure: role.measure });
+        accounts.push({ accountKey: roots[0]![0], measure: role.measure, ...('group' in role ? { group: role.group } : {}) });
       }
     }
     if (!accounts.length) return toolFailure('ACCOUNT_SCOPE_REQUIRED', 'Supply account branches or a supported preset.');

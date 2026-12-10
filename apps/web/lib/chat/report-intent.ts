@@ -23,8 +23,25 @@ function asksForMainProductionRanking(question: string) {
     !/(?:вспомогательн|общепроизводственн|общехозяйственн|сч[её]т\S*\s*\d|overhead|auxiliary|account\s*\d)/iu.test(question);
 }
 
+function asksForSupplierTaxCoverage(question: string) {
+  return /(?:хватает|хватит|хватил|закрыть|покрыть|достаточн|enough|cover)/iu.test(question) &&
+    /(?:расч[её]тн\p{L}*\s+(?:банковск\p{L}*\s+)?сч[её]т|current (?:bank )?accounts?)/iu.test(question) &&
+    /(?:поставщик|suppliers?)/iu.test(question) && /(?:налог|бюджет|tax)/iu.test(question) &&
+    !/(?:валют|соц|фсзн|страх|сотрудник|персонал|зарплат|кредитам|займ|кредитор\p{L}*\s+кроме|payroll|insurance|foreign|\b(?:50|52|55|66|67|69|70|76)\b)/iu.test(question);
+}
+
 export function reportRequirements(question: string) {
+  const priorityCollection = (text: string) =>
+    /(?:покупател|клиент|customer|buyer)/iu.test(text) &&
+    /(?:свя[зж]|очеред|приоритет|contact|priorit)/iu.test(text) &&
+    /(?:вырос|рост|увелич|grew|growth|increas)/iu.test(text);
   const rules = [
+    { match:priorityCollection, name:'get_balance', option:'compareFrom',
+      instruction:'Use get_balance with compareFrom and dateEnd for the requested change in total buyer debt. Use the actual customer ledger; report comparison.change.debitNcu.' },
+    { match:priorityCollection, name:'get_analytics_balance', option:'compareFrom',
+      instruction:'Call get_analytics_balance with dimension=counterparty, side=debit, compareFrom=earlier balance date and dateEnd=later date. Select the customers in priorityContacts: it ranks all customers on both dates, including the largest increases outside the largest closing balances. For each of these exact contacts cite both balances, the selection reason and an individual question.' },
+    { match: asksForSupplierTaxCoverage, name: 'compare_cash_coverage', option: 'preset', value: 'current_bank_suppliers_taxes',
+      instruction: 'For current bank cash coverage of supplier and tax debts call compare_cash_coverage with preset=current_bank_suppliers_taxes and dateEnd. Read its coverage and rows. If presenting a wider scenario, separately identify the additional obligations and keep the requested coverage figure.' },
     { match: asksForWorkingCapital, name: 'summarize_balances',
       instruction: 'Use summarize_balances with preset=materials_wip_supplier_advances for the basic three components. Respect any explicitly specified different accounts, date or company.' },
     { match: asksForSupplierPaymentRecency, name: 'get_analytics_balance', option: 'includeLastBankPayment', value: true,

@@ -60,6 +60,11 @@ export class AgentToolProjector implements IAgentToolProjector {
     }
 
     switch (toolName) {
+    case 'get_analytics_balance': {
+      if (!Array.isArray(payload.priorityContacts) || !payload.priorityContacts.length) return fullPayload;
+      const { rows, topDebit, topCredit, ...summary } = payload;
+      return JSON.stringify({ ...summary, rankedRowsShownInTable: Array.isArray(rows) ? rows.length : 0 });
+    }
     case 'get_account_analysis': {
       if (!payload.operatingSummary && !Array.isArray(payload.correspondenceTotals)) return fullPayload;
       const { rows, ...summary } = payload;

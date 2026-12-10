@@ -13,6 +13,7 @@
     "description": "Выберите язык интерфейса, ответов в чате и текстов slash-команд по умолчанию."
   },
   "chat": {
+    "balanceScopeSummary": "**Счёт {{account}} · {{company}} · {{date}}**\n\nСальдо по счёту в национальной валюте — Дт {{ledgerDebit}}, Кт {{ledgerCredit}}. Развёртка по аналитике «{{field}}» — Дт {{analyticsDebit}}, Кт {{analyticsCredit}}.",
     "savedReportReceipt": "{{name}} (ID {{id}}), {{kind}}. Источник {{source}}. Период {{begin}} — {{end}}. Строк в таблице: {{count}}.",
     "journalPeriodTotals": "**Счёт {{account}} · {{begin}} – {{end}}**\n\nОбороты за период в национальной валюте. Дебет **{{debit}}**, кредит **{{credit}}**, разница (Дт − Кт) **{{net}}**.",
     "setupTitle": "Подключить чат",

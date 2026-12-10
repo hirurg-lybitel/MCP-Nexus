@@ -105,4 +105,9 @@ describe('Broiler accounting reports through the web client SDK', { skip: !endpo
     assert.deepEqual(r.accountKeys,[account('20')]);
     assert.deepEqual(r.rows.map(row=>row.differenceNcu),['408726.9933','311551.4698','242783.1216']);
   });
+  it('limits supplier and budget coverage to current bank cash, suppliers and taxes', async () => {
+    const r = await report('compare_cash_coverage',{ preset:'current_bank_suppliers_taxes', dateEnd:'2025-12-31' });
+    assert.deepEqual(r.rows.map(row=>row.accountAlias),['51','60','68']);
+    assert.equal(r.coverage.differenceNcu,'-17589651.5597');
+  });
 });

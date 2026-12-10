@@ -43,6 +43,7 @@ import { buildSystemPrompt, SQL_RESULT_EXPLANATION } from '@/lib/chat/system-pro
 import { TurnUsageAccumulator } from '@/lib/chat/turn-usage';
 import { projectToolResultForModel } from '@/lib/agent/agent-tool-projector';
 import { reportRequirements } from '@/lib/chat/report-intent';
+import { BalanceScopeSummary } from '@/lib/chat/balance-scope-summary';
 import { SavedReportSelection } from '@/lib/chat/saved-report-turn';
 import { toolResultPayload } from '@/lib/chat/tool-result-payload';
 import { sanitizeToolResultForUi } from '@/lib/chat/tool-result-ui-sanitize';
@@ -419,6 +420,7 @@ export default function GPTAssistant({ active }: { active: boolean }) {
       const finalSql = new FinalSqlResult();
       const journalSummaries = new Set<string>();
       const reportAmounts = new Set<string>();
+      const balanceScopes = new BalanceScopeSummary();
       const toolsForTurn = selectMcpToolsForQuestion(userMessage.content, mcpTools);
 
       const reportSelection = new SavedReportSelection(userMessage.content);
@@ -432,6 +434,8 @@ export default function GPTAssistant({ active }: { active: boolean }) {
       async function requestChoice(finalOnly = false, requiredTool?: string) {
         const messages = [...conversation];
         for (const rule of requiredReports) messages.push({ role: 'system', content: rule.instruction });
+        const scopes = balanceScopes.render(locale);
+        if (scopes) messages.push({ role: 'system', content: 'Keep each amount tied to the exact balance scope below. The client will show this reconciliation alongside your conclusions.\n' + scopes });
         if (finalSql.hasRows()) messages.push({ role: 'system', content: SQL_RESULT_EXPLANATION });
         if (reportsShown.length) messages.push({ role: 'system', content: 'The full saved report is already displayed, with its title and all returned rows. Do not present a sample as a second report. Describe the actual report and row count.' });
         if (journalSummaries.size) messages.push({ role: 'system', content: JOURNAL_TOTALS_INSTRUCTION });
@@ -508,7 +512,8 @@ export default function GPTAssistant({ active }: { active: boolean }) {
             updatePlan((plan) => markPlanStepRunning(plan, name));
             const input = JSON.parse(call.function.arguments) as Record<string, unknown>;
             const requirement = requiredReports.find(rule => rule.name === name);
-            if (requirement && (!requirement.option || input[requirement.option] === requirement.value)) requestedReports.add(name);
+            if (requirement && (!requirement.option || (requirement.value === undefined
+              ? input[requirement.option] != null : input[requirement.option] === requirement.value))) requestedReports.add(name);
             toolMessage.toolInput = input;
             const sqlPresentation = name === AgentToolName.PresentQueryResult
               ? finalSql.present(input) ?? (reportsShown.length && !input.sql ? {
@@ -537,6 +542,7 @@ export default function GPTAssistant({ active }: { active: boolean }) {
               result = sqlPresentation ? JSON.stringify(sqlPresentation) : await processTool(name, input, signal);
             }
             if (name === 'list_report_configs') reportSelection.recordList(JSON.parse(result));
+            balanceScopes.capture(name, result);
             signal.throwIfAborted();
             turnUsage.recordToolCall(name);
 
@@ -623,7 +629,9 @@ export default function GPTAssistant({ active }: { active: boolean }) {
           signal.throwIfAborted(); // The completed report can still be displayed if rewriting fails.
         }
       }
-      const finalContent = renderJournalTotals(content, journalSummaries, reportAmounts) || t('chat.noResponse');
+      const finalContent = [renderJournalTotals(content, journalSummaries, reportAmounts), balanceScopes.render(locale),
+        ...reportsShown.filter(receipt => !content.includes(receipt))]
+        .filter(Boolean).join('\n\n') || t('chat.noResponse');
       chat.appendTurnMessages(id, [{
         id: 'assistant-' + id,
         role: 'assistant',

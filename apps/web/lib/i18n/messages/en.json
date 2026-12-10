@@ -13,6 +13,7 @@
     "description": "Choose the interface language, chat reply language, and default slash-command prompts."
   },
   "chat": {
+    "balanceScopeSummary": "**Account {{account}} · {{company}} · {{date}}**\n\nAccount balance in national currency — debit {{ledgerDebit}}, credit {{ledgerCredit}}. Balances by {{field}} — debit {{analyticsDebit}}, credit {{analyticsCredit}}.",
     "savedReportReceipt": "{{name}} (ID {{id}}), {{kind}}. Source {{source}}. Period {{begin}} to {{end}}. Rows shown: {{count}}.",
     "journalPeriodTotals": "**Account {{account}} · {{begin}} – {{end}}**\n\nPeriod turnover in national currency. Debit **{{debit}}**, credit **{{credit}}**, net (debit minus credit) **{{net}}**.",
     "setupTitle": "Connect chat",
