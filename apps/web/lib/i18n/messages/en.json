@@ -13,6 +13,14 @@
     "description": "Choose the interface language, chat reply language, and default slash-command prompts."
   },
   "chat": {
+    "comparisonHeading": "**Account {{account}} · {{company}}**. Amounts in local currency.",
+    "calendarQuarter": "Q{{quarter}} {{year}}",
+    "cashPeriodChange": "**{{period}}** ({{begin}} – {{end}}). Opening balance {{opening}}, closing balance {{closing}}. Change **{{change}}**.",
+    "settlementMonth": "**{{month}}** — Debit turnover {{debit}}, credit turnover {{credit}}. Sales {{sales}}, payments {{payments}}. Payments minus sales **{{gap}}**.",
+    "settlementChange": "**{{from}} → {{to}}** — sales: **{{sales}}**, payments: **{{payments}}**.",
+    "changeIncrease": "increase ({{value}})",
+    "changeDecrease": "decrease ({{value}})",
+    "changeUnchanged": "unchanged ({{value}})",
     "balanceScopeSummary": "**Account {{account}} · {{company}} · {{date}}**\n\nAccount balance in national currency — debit {{ledgerDebit}}, credit {{ledgerCredit}}. Balances by {{field}} — debit {{analyticsDebit}}, credit {{analyticsCredit}}.",
     "savedReportReceipt": "{{name}} (ID {{id}}), {{kind}}. Source {{source}}. Period {{begin}} to {{end}}. Rows shown: {{count}}.",
     "journalPeriodTotals": "**Account {{account}} · {{begin}} – {{end}}**\n\nPeriod turnover in national currency. Debit **{{debit}}**, credit **{{credit}}**, net (debit minus credit) **{{net}}**.",

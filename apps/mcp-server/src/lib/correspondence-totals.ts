@@ -77,6 +77,23 @@ export function customerSettlementFlows(rows: readonly Correspondence[], basis: 
   return { salesNcu, paymentsNcu, paymentsMinusSalesNcu: subMoney(paymentsNcu, salesNcu), cashAccounts: [...cashAccounts].sort(), revenueAccounts: [...revenueAccounts].sort() };
 }
 
+type MonthlyFlows = { month?: string; customerSettlements?: { salesNcu: string; paymentsNcu: string } };
+
+/** Compare the report's two complete boundary months, regardless of the database row order. */
+export function compareSettlementMonths(rows: readonly MonthlyFlows[], dateBegin: string, dateEnd: string) {
+  const fromMonth = dateBegin.slice(0, 7);
+  const toMonth = dateEnd.slice(0, 7);
+  if (fromMonth >= toMonth || !dateBegin.endsWith('-01')) return;
+  const end = new Date(dateEnd + 'T00:00:00Z');
+  end.setUTCDate(end.getUTCDate() + 1);
+  if (end.getUTCDate() !== 1) return;
+  const first = rows.find(row => row.month === fromMonth)?.customerSettlements;
+  const last = rows.find(row => row.month === toMonth)?.customerSettlements;
+  if (!first || !last) return;
+  return { fromMonth, toMonth, salesChangeNcu: subMoney(last.salesNcu, first.salesNcu),
+    paymentsChangeNcu: subMoney(last.paymentsNcu, first.paymentsNcu) };
+}
+
 export function retainedEarningsClosing(accountName: string, rows: readonly Correspondence[]) {
   if (!/^(?:прибыли и убытки|profit and loss)/i.test(accountName.trim())) return;
   const closing = rows.filter(row => /нераспредел[её]нн|непокрытый убыток|retained earnings/i.test(row.corrAccountName));

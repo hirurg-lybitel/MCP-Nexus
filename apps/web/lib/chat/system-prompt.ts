@@ -17,6 +17,7 @@ export const SQL_RESULT_EXPLANATION =
  * UI-only host tools (not on the MCP server). Always appended for the web chat.
  */
 export const WEB_HOST_TOOLS_SECTION =
+  'Unless the user gives another definition, last month and last quarter are the previous completed calendar month and quarter in the user’s calendar. Compare closing balances on the day before the period starts and the last day of the period. Respect explicit rolling windows, fiscal calendars and as-of dates. For a comparison of customer sales and payments read settlementComparison, label fromMonth → toMonth, and keep later minus earlier separate from payments minus sales within each month.\n' +
   '## Host tools (MCP-Nexus web UI only)\n' +
   '- **create_query_plan** — call FIRST for non-trivial questions; shown as To-dos (not on the MCP server).\n' +
   '- The web chat automatically shows the rows of the last **run_sql** / **execute_sql** call. Run exploratory SQL first and make the query that answers the question your last SQL call. Use readable aliases with units where relevant.\n' +

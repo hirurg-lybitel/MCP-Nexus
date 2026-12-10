@@ -13,6 +13,14 @@
     "description": "Выберыце мову інтэрфейсу, адказаў у чаце і тэкстаў slash-каманд па змаўчанні."
   },
   "chat": {
+    "comparisonHeading": "**Рахунак {{account}} · {{company}}**. Сумы ў нацыянальнай валюце.",
+    "calendarQuarter": "{{quarter}}-ы квартал {{year}} г.",
+    "cashPeriodChange": "**{{period}}** ({{begin}} — {{end}}). Астатак на пачатак {{opening}}, на канец {{closing}}. Змяненне **{{change}}**.",
+    "settlementMonth": "**{{month}}** — Дэбетавы абарот {{debit}}, крэдытавы абарот {{credit}}. Адгрузка {{sales}}, аплаты {{payments}}. Аплаты мінус адгрузка **{{gap}}**.",
+    "settlementChange": "**{{from}} → {{to}}** — адгрузка: **{{sales}}**, аплаты: **{{payments}}**.",
+    "changeIncrease": "рост ({{value}})",
+    "changeDecrease": "зніжэнне ({{value}})",
+    "changeUnchanged": "без змен ({{value}})",
     "balanceScopeSummary": "**Рахунак {{account}} · {{company}} · {{date}}**\n\nСальда па рахунку ў нацыянальнай валюце — Дт {{ledgerDebit}}, Кт {{ledgerCredit}}. Сальда па аналітыцы «{{field}}» — Дт {{analyticsDebit}}, Кт {{analyticsCredit}}.",
     "savedReportReceipt": "{{name}} (ID {{id}}), {{kind}}. Крыніца {{source}}. Перыяд {{begin}} — {{end}}. Радкоў у табліцы: {{count}}.",
     "journalPeriodTotals": "**Рахунак {{account}} · {{begin}} – {{end}}**\n\nАбароты за перыяд у нацыянальнай валюце. Дэбет **{{debit}}**, крэдыт **{{credit}}**, розніца (Дт − Кт) **{{net}}**.",

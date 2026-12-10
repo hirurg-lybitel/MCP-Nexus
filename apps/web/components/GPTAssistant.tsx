@@ -43,6 +43,7 @@ import { buildSystemPrompt, SQL_RESULT_EXPLANATION } from '@/lib/chat/system-pro
 import { TurnUsageAccumulator } from '@/lib/chat/turn-usage';
 import { projectToolResultForModel } from '@/lib/agent/agent-tool-projector';
 import { reportRequirements } from '@/lib/chat/report-intent';
+import { FinancialComparison, calendarComparisonHint, financialComparisonIntent } from '@/lib/chat/financial-comparison';
 import { BalanceScopeSummary } from '@/lib/chat/balance-scope-summary';
 import { SavedReportSelection } from '@/lib/chat/saved-report-turn';
 import { toolResultPayload } from '@/lib/chat/tool-result-payload';
@@ -406,12 +407,14 @@ export default function GPTAssistant({ active }: { active: boolean }) {
     try {
       const current = useChatStore.getState().messages;
       const earlier = current.slice(0, current.findIndex((message) => message.id === id));
+      const today = new Intl.DateTimeFormat('sv-SE').format(new Date());
       const conversation: ChatCompletionMessageParam[] = [
         {
           role: 'system',
           content: buildSystemPrompt({ userContext: domainContext, locale, serverInstructions: mcpInstructions })
-            + '\nToday in the user’s calendar: ' + new Intl.DateTimeFormat('sv-SE').format(new Date())
-            + '. For an undated current balance use the returned dataCutoff if present, otherwise today. A previous month end is a different request.',
+            + '\nToday in the user’s calendar: ' + today
+            + '. For an undated current balance use the returned dataCutoff if present, otherwise today. A previous month end is a different request.'
+            + calendarComparisonHint(userMessage.content, today),
         },
         ...earlier.filter((message) => !message.isUiMessage && !message.turnStatus)
           .map(({ role, content }) => ({ role, content })),
@@ -422,6 +425,8 @@ export default function GPTAssistant({ active }: { active: boolean }) {
       const reportAmounts = new Set<string>();
       const balanceScopes = new BalanceScopeSummary();
       const toolsForTurn = selectMcpToolsForQuestion(userMessage.content, mcpTools);
+      const intent = financialComparisonIntent(userMessage.content, today);
+      const comparison = intent ? new FinancialComparison(intent, locale) : undefined;
 
       const reportSelection = new SavedReportSelection(userMessage.content);
       const reportAttempts = new Map<string, string>();
@@ -434,6 +439,7 @@ export default function GPTAssistant({ active }: { active: boolean }) {
 
       async function requestChoice(finalOnly = false, requiredTool?: string) {
         const messages = [...conversation];
+        if (comparison) messages.push({ role: 'system', content: comparison.instruction });
         for (const rule of requiredReports) messages.push({ role: 'system', content: rule.instruction });
         const scopes = balanceScopes.render(locale);
         if (scopes) messages.push({ role: 'system', content: 'Keep each amount tied to the exact balance scope below. The client will show this reconciliation alongside your conclusions.\n' + scopes });
@@ -476,6 +482,11 @@ export default function GPTAssistant({ active }: { active: boolean }) {
       async function chooseNext(finalOnly = false) {
         const choice = await requestChoice(finalOnly);
         const missing = requiredReports.find(rule => !requestedReports.has(rule.name));
+        if (choice.finish_reason === 'stop' && comparison && !requestedReports.has(comparison.tool) &&
+            toolsForTurn.some(tool => tool.function.name === comparison.tool)) {
+          requestedReports.add(comparison.tool);
+          return requestChoice(false, comparison.tool);
+        }
         if (choice.finish_reason !== 'stop' || !missing) return choice;
         requestedReports.add(missing.name);
         return requestChoice(false, missing.name);
@@ -483,7 +494,8 @@ export default function GPTAssistant({ active }: { active: boolean }) {
 
       let choice = await chooseNext();
       while (choice.finish_reason === 'tool_calls' && choice.message.tool_calls?.length) {
-        const calls = choice.message.tool_calls.filter((call) => call.type === 'function');
+        const proposed = choice.message.tool_calls.filter((call) => call.type === 'function');
+        const calls = comparison?.bindCalls(proposed) ?? proposed;
         if (calls.length === 0) break;
 
         conversation.push({
@@ -547,6 +559,8 @@ export default function GPTAssistant({ active }: { active: boolean }) {
             }
             if (name === 'list_report_configs') reportSelection.recordList(JSON.parse(result));
             balanceScopes.capture(name, result);
+            comparison?.capture(name, result);
+            if (comparison?.tool === name) requestedReports.add(name);
             signal.throwIfAborted();
             turnUsage.recordToolCall(name);
 
@@ -601,6 +615,7 @@ export default function GPTAssistant({ active }: { active: boolean }) {
             content: modelResult,
           });
         }
+        if (comparison?.result) break;
         try {
           choice = await chooseNext(duplicateCalls === calls.length);
         } catch (error) {
@@ -623,8 +638,8 @@ export default function GPTAssistant({ active }: { active: boolean }) {
           isUiMessage: true,
         }]);
       }
-      let content = choice.message.content || '';
-      if (journalSummaries.size && !content.includes(JOURNAL_TOTALS_MARKER)) {
+      let content = comparison?.result ?? choice.message.content ?? '';
+      if (!comparison?.result && journalSummaries.size && !content.includes(JOURNAL_TOTALS_MARKER)) {
         conversation.push({ role: 'assistant', content }, {
           role: 'system', content: 'Revise the final answer using the required journal totals block. Preserve other requested findings.',
         });
@@ -635,7 +650,7 @@ export default function GPTAssistant({ active }: { active: boolean }) {
           signal.throwIfAborted(); // The completed report can still be displayed if rewriting fails.
         }
       }
-      const finalContent = [renderJournalTotals(content, journalSummaries, reportAmounts), balanceScopes.render(locale),
+      const finalContent = [comparison?.result ?? renderJournalTotals(content, journalSummaries, reportAmounts), balanceScopes.render(locale),
         ...reportsShown.filter(receipt => !content.includes(receipt))]
         .filter(Boolean).join('\n\n') || t('chat.noResponse');
       chat.appendTurnMessages(id, [{

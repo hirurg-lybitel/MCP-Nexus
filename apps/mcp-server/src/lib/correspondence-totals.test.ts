@@ -1,6 +1,19 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { correspondenceTotals, groupCorrespondence, customerSettlementBasis, customerSettlementFlows, retainedEarningsClosing } from './correspondence-totals.js';
+import { compareSettlementMonths, correspondenceTotals, groupCorrespondence, customerSettlementBasis, customerSettlementFlows, retainedEarningsClosing } from './correspondence-totals.js';
+
+it('computes later minus earlier from two complete months using exact signed amounts', () => {
+  const rows = [
+    { month:'2024-02', customerSettlements:{salesNcu:'900719925474099.0001', paymentsNcu:'2.4999'} },
+    { month:'2023-12', customerSettlements:{salesNcu:'900719925474099.0002', paymentsNcu:'1.4999'} },
+  ];
+  assert.deepEqual(compareSettlementMonths(rows, '2023-12-01', '2024-02-29'), {
+    fromMonth:'2023-12', toMonth:'2024-02', salesChangeNcu:'-0.0001', paymentsChangeNcu:'1',
+  });
+  assert.equal(compareSettlementMonths(rows, '2023-12-02', '2024-02-29'), undefined);
+  assert.equal(compareSettlementMonths(rows, '2023-12-01', '2024-02-28'), undefined);
+  assert.equal(compareSettlementMonths(rows, '2024-01-01', '2024-02-29'), undefined);
+});
 
 it('includes every bank carrying the same correspondent before ranking', () => {
   const rows = ['7815310.74','29871028.11','266236.23','2020581.18'].map(ncuDebit => ({

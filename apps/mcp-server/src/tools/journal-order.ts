@@ -1,6 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod/v4';
-import { customerSettlementBasis, customerSettlementFlows, groupCorrespondence, resolveCorrespondentGroups } from '../lib/correspondence-totals.js';
+import { compareSettlementMonths, customerSettlementBasis, customerSettlementFlows, groupCorrespondence, resolveCorrespondentGroups } from '../lib/correspondence-totals.js';
 import { resolveAccountKey } from '../lib/account-key.js';
 import {
   loadAccountNameIndex,
@@ -57,6 +57,8 @@ const outputSchema = z.object({
   allHoldingCompanies: z.boolean().optional(),
   appliedFilters: z.record(z.string(), z.unknown()).optional(),
   groupBy: z.string().optional(),
+  settlementComparison: z.object({ fromMonth: z.string(), toMonth: z.string(),
+    salesChangeNcu: z.string(), paymentsChangeNcu: z.string() }).optional(),
   periodTotals: z.object({ ncuDebit: z.string(), ncuCredit: z.string(), netDebitNcu: z.string() }).optional(),
   rows: z.array(z.record(z.string(), z.unknown())).optional(),
   rowCount: z.number().optional(),
@@ -303,6 +305,7 @@ export function registerJournalOrderTool(server: McpServer): void {
           appliedFilters: appliedFilters(filterMeta),
           groupBy,
           periodTotals: journalPeriodTotals(rows),
+          ...(groupBy === 'MONTH' && settlementBasis ? { settlementComparison: compareSettlementMonths(rows, params.dateBegin, params.dateEnd) } : {}),
           rows,
           rowCount: rows.length,
         });
