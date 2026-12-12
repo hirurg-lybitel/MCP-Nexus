@@ -12,6 +12,7 @@ import { MAX_DOMAIN_CONTEXT_CHARS } from '@/constants';
 import { useTranslations } from '@/lib/i18n/use-translations';
 import { localeToBcp47 } from '@/lib/i18n/types';
 import { useLocaleStore } from '@/stores/useLocaleStore';
+import SettingsIndex from './SettingsIndex';
 import {
   playCompletionChime,
   requestNotificationPermission,
@@ -151,11 +152,7 @@ export default function SettingsPage() {
         </p>
 
         <div className="settings-layout">
-          <nav className="settings-index" aria-label={t('navigation.settings')}>
-            {[(managedAccess === false ? ['mcp'] : []), ['domain', 'notifications'], (managedAccess ? ['session'] : []), ['developer']].flat().map((key) => (
-              <a key={key} href={'#' + key}>{t('settings.' + key + 'Title')}</a>
-            ))}
-          </nav>
+          <SettingsIndex managedAccess={managedAccess} />
           <div className="min-w-0">
             {managedAccess === false && <Card id="mcp" title={t('settings.mcpTitle')}>
               <div className="space-y-4">
