@@ -34,6 +34,7 @@ import {
 } from '../lib/report-params.js';
 import { mapDbError, toolFailure, toolSuccess } from '../lib/tool-result.js';
 import {
+  buildAccountTurnoversSql,
   buildHistoricalTrialBalanceSql,
   groupExpandedAccounts,
   trialBalanceAnalyticsSql,
@@ -163,21 +164,25 @@ function mapWorkerRows(
   });
 }
 
-function buildTotals(accounts: Record<string, unknown>[]) {
-  const sum = (field: string) =>
-    accounts.reduce(
-      (acc, row) => addMoney(acc, formatMoney(row[field] ?? '0')),
-      '0'
-    );
+function sumField(accounts: Record<string, unknown>[], field: string) {
+  return accounts.reduce((acc, row) => addMoney(acc, formatMoney(row[field])), '0');
+}
 
+function turnoverTotals(accounts: Record<string, unknown>[]) {
   return {
-    begin_debit: sum('BEGIN_DEBIT'),
-    begin_credit: sum('BEGIN_CREDIT'),
-    debit: sum('DEBIT'),
-    credit: sum('CREDIT'),
-    end_debit: sum('END_DEBIT'),
-    end_credit: sum('END_CREDIT'),
+    debit: sumField(accounts, 'DEBIT'),
+    credit: sumField(accounts, 'CREDIT'),
     account_count: accounts.length,
+  };
+}
+
+function buildTotals(accounts: Record<string, unknown>[]) {
+  return {
+    begin_debit: sumField(accounts, 'BEGIN_DEBIT'),
+    begin_credit: sumField(accounts, 'BEGIN_CREDIT'),
+    ...turnoverTotals(accounts),
+    end_debit: sumField(accounts, 'END_DEBIT'),
+    end_credit: sumField(accounts, 'END_CREDIT'),
   };
 }
 
@@ -186,7 +191,7 @@ function branchTurnovers(accounts: Record<string, unknown>[], aliasTokens: Alias
   if (!branches.length) return undefined;
   return branches.map(token => {
     const rows = accounts.filter(row => aliasMatchesFilter(rowAlias(row), [token]));
-    const { debit, credit } = buildTotals(rows);
+    const { debit, credit } = turnoverTotals(rows);
     return { alias: token.value, debit, credit, accountCount: rows.length };
   });
 }
@@ -449,6 +454,66 @@ async function viaSql(args: TrialBalanceParams, closeDate?: string) {
   });
 }
 
+export function registerAccountTurnoversTool(server: McpServer): void {
+  server.registerTool('get_account_turnovers', {
+    title: 'Account turnovers for a period',
+    description:
+      'Debit and credit movements by account and exact totals for any inclusive period. ' +
+      'Use for turnover requests without balances, including whole-chart totals and comparisons across periods. ' +
+      'Omit accountAliases for the full active chart. For selected branches read turnoverByBranch. ' +
+      'Use get_trial_balance when opening or closing balances are also needed.',
+    inputSchema: inputSchema.pick({
+      companyKey: true, includeInternal: true, includeOffBalance: true, allHoldingCompanies: true,
+    }).extend({
+      dateBegin: z.iso.date().describe('First day of the period, inclusive'),
+      dateEnd: z.iso.date().describe('Last day of the period, inclusive'),
+      accountAliases: z.array(z.string().trim().min(1)).min(1).optional()
+        .describe('Account prefixes or numeric ranges in the active chart, including subaccounts.'),
+    }),
+    outputSchema: outputSchema.omit({ transferBreakdown: true }),
+  }, async (args) => {
+    try {
+      if (args.dateBegin > args.dateEnd || args.dateBegin < '0001-01-01' || args.dateEnd >= '9999-12-31') {
+        return toolFailure('INVALID_PERIOD', 'Expected an ordered date range with an available next day.');
+      }
+      const { requireDbServices } = await import('@mcp-nexus/db-firebird');
+      const db = requireDbServices();
+      const company = await resolveWorkingCompany(db, args.companyKey);
+      if (!company.ok) {
+        return toolFailure(company.code, company.message, { companies: company.companies });
+      }
+      const chart = await resolveActiveChart(db, company.companyKey);
+      if (!chart.ok) return toolFailure(chart.code, chart.message);
+      const scope = {
+        ...args,
+        companyKey: company.companyKey,
+        companyName: company.companyName,
+        companyScope: company.companyScope,
+        accountKey: chart.accountKey,
+        includeInternal: args.includeInternal ?? false,
+        includeOffBalance: args.includeOffBalance ?? false,
+        allHoldingCompanies: args.allHoldingCompanies ?? false,
+      };
+      const result = await db.executeSql.run(buildAccountTurnoversSql(scope), undefined, { applyRowLimit: false });
+      const aliasTokens = parseAliasFilterTokens(args.accountAliases);
+      const accounts = filterTrialBalanceAccounts(result.rows.map(normalizeRow), {
+        includeOffBalance: scope.includeOffBalance, aliasTokens,
+      });
+      return toolSuccess({
+        ...scope,
+        source: 'ac_entry_turnovers',
+        appliedFilters: appliedFilters(scope),
+        accounts,
+        totals: turnoverTotals(accounts),
+        turnoverByBranch: branchTurnovers(accounts, aliasTokens),
+        rowCount: accounts.length,
+      });
+    } catch (error) {
+      return mapDbError(error);
+    }
+  });
+}
+
 export function registerTrialBalanceTool(server: McpServer): void {
   server.registerTool(
     'get_trial_balance',
@@ -463,7 +528,7 @@ export function registerTrialBalanceTool(server: McpServer): void {
         'Off-balance accounts are hidden by default (includeOffBalance=false). ' +
         'To limit to cash/settlements use accountAliases like ["50-62"] or ["50","51","60","62"] — do not pass a single group accountKey for a multi-branch range. ' +
         'Uses Gedemin trial balance rules. Historical balances far from the snapshot are aggregated in Firebird. ' +
-        'Use for comparisons of account turnovers by period and for debit expense turnovers. Pass all requested accountAliases together and read turnoverByBranch for the separate amounts. For a comparison of months, call this once per month. ' +
+        'Use get_account_turnovers for period movements alone. Use this tool for a trial balance or when opening and closing balances or a cost transfer breakdown are needed. ' +
         'Falls back to AC_CIRCULATIONLIST_BAL if the worker is unavailable. ' +
         'Do not recompute trial balance with run_sql.',
       inputSchema,

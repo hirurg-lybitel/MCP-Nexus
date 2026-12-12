@@ -1,6 +1,5 @@
 import { companyPredicate, vAccountsCte } from '@mcp-nexus/accounting-sql';
 import { gedeminNonInternalMovement } from './account-review-sql.js';
-import { balanceSnapshotWindow } from './balance-snapshot-date.js';
 import { nextSaldoDate } from './saldo-date.js';
 
 type TrialScope = {
@@ -13,6 +12,30 @@ type TrialScope = {
 };
 
 export type ExpandedAccountGroup = { accountKeys: number[]; fields: string[] };
+
+/** Match the turnover columns of the trial balance without reconstructing either balance. */
+function periodMovements(args: TrialScope, accountRestriction = ''): string {
+  const internalFilter = args.includeInternal ? '' : `AND ${gedeminNonInternalMovement('e')}`;
+  return `SELECT e.accountkey, SUM(e.debitncu) AS debit, SUM(e.creditncu) AS credit
+  FROM ac_entry e
+  WHERE e.entrydate >= DATE '${args.dateBegin}' AND e.entrydate < DATE '${nextSaldoDate(args.dateEnd)}'
+    AND ${companyPredicate('e', args)}
+    ${accountRestriction}
+    ${internalFilter}
+  GROUP BY e.accountkey`;
+}
+
+export function buildAccountTurnoversSql(args: TrialScope): string {
+  return `WITH ${vAccountsCte({ chartRootId: args.accountKey })},
+turns AS (
+  ${periodMovements(args)}
+)
+SELECT a.id AS account_id, a.alias AS account_alias, a.name AS account_name, a.offbalance,
+  CAST(t.debit AS VARCHAR(40)) AS debit, CAST(t.credit AS VARCHAR(40)) AS credit
+FROM turns t JOIN v_accounts a ON a.id = t.accountkey
+WHERE t.debit <> 0 OR t.credit <> 0
+ORDER BY a.alias, a.id`;
+}
 
 export function trialBalanceAnalyticsSql(accountKey: number): string {
   return `WITH ${vAccountsCte({ chartRootId: accountKey })}
@@ -54,7 +77,6 @@ export function buildHistoricalTrialBalanceSql(
   closeDate: string,
   scope: ReturnType<typeof groupExpandedAccounts>
 ): string {
-  const { begin, end } = balanceSnapshotWindow(args.dateBegin, args.dateEnd, closeDate);
   const endExclusive = nextSaldoDate(args.dateEnd);
   const entryCompany = companyPredicate('e', args);
   const balanceCompany = companyPredicate('b', args);
@@ -88,7 +110,6 @@ export function buildHistoricalTrialBalanceSql(
   // for every posting. Apply the chart restriction to the aggregated account IDs.
   const wideChart = accountKeys.length >= 100;
   const accountRestriction = (alias: string) => wideChart ? '' : `AND ${alias}.accountkey IN (${keys})`;
-  const internalFilter = args.includeInternal ? '' : `AND ${gedeminNonInternalMovement('e')}`;
   // Keep the historical sorts bounded and use one constant sign per cutoff
   // window. The outer grouping combines the partial sums before splitting sides.
   const edges = new Set([args.dateBegin, endExclusive, closeDate]);
@@ -129,12 +150,7 @@ balances (accountkey, begin_debit, begin_credit, end_debit, end_credit, expanded
   ) grouped GROUP BY accountkey
 ),
 turns AS (
-  SELECT e.accountkey, SUM(e.debitncu) AS debit, SUM(e.creditncu) AS credit
-  FROM ac_entry e
-  WHERE e.entrydate >= ${begin} AND e.entrydate < ${end} AND ${entryCompany}
-    ${accountRestriction('e')}
-    ${internalFilter}
-  GROUP BY e.accountkey
+  ${periodMovements(args, accountRestriction('e'))}
 ),
 totals AS (
   SELECT accountkey, SUM(COALESCE(begin_debit, 0)) AS begin_debit, SUM(COALESCE(begin_credit, 0)) AS begin_credit,

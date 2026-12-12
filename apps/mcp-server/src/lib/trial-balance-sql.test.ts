@@ -1,6 +1,22 @@
 import assert from 'node:assert/strict';
 import { it } from 'node:test';
-import { buildHistoricalTrialBalanceSql, groupExpandedAccounts } from './trial-balance-sql.js';
+import { buildAccountTurnoversSql, buildHistoricalTrialBalanceSql, groupExpandedAccounts } from './trial-balance-sql.js';
+
+it('scans only the requested movement window with the selected chart and company filters', () => {
+  const scope = {
+    accountKey: 123, companyKey: 987, allHoldingCompanies: false, includeInternal: false,
+    dateBegin: '2024-02-01', dateEnd: '2024-02-29',
+  };
+  const sql = buildAccountTurnoversSql(scope);
+  assert.match(sql, /e\.entrydate >= DATE '2024-02-01' AND e\.entrydate < DATE '2024-03-01'/);
+  assert.match(sql, /root\.id = 123/);
+  assert.match(sql, /e\.companykey = 987/);
+  assert.match(sql, /operation\.isinternal = 1/);
+  assert.doesNotMatch(sql, /entry_balance|circulationlist|begin_debit|end_credit|gd_holding/i);
+  const expanded = buildAccountTurnoversSql({ ...scope, includeInternal: true, allHoldingCompanies: true });
+  assert.match(expanded, /gd_holding/);
+  assert.doesNotMatch(expanded, /isinternal/);
+});
 
 it('preserves the separate analytics grain for expanded accounts in historical OSV', () => {
   const scope = groupExpandedAccounts([

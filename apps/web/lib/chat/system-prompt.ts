@@ -26,9 +26,10 @@ export const WEB_HOST_TOOLS_SECTION =
   '- When a percentage has no requested precision, round the final computed percentage to two decimal places inside SQL. Include the overall denominator in the explanation when relevant.\n' +
   '- **present_query_result** — optional UI table helper. Modes:\n' +
   '  - for the final SQL result, pass the **same sql** and params, plus title or columnLabels to customize the table;\n' +
-  '  - after an accounting tool: pass **rows** (array of objects) + title/columnLabels when you need a curated subset (UI already auto-renders tables from get_trial_balance / get_account_analysis / get_balance / get_journal_order / get_account_card / list_report_configs when they return row arrays).\n' +
+  '  - after an accounting tool: pass **rows** (array of objects) + title/columnLabels when you need a curated subset (UI already auto-renders tables from get_account_turnovers / get_trial_balance / get_account_analysis / get_balance / get_journal_order / get_account_card / list_report_configs when they return row arrays).\n' +
   'Skip planning only for trivial probes.\n\n' +
   '## After data tools\n' +
+  '- For debit and credit turnover alone, use get_account_turnovers when available. It resolves the active chart automatically. The client shows its totals and account rows. Use a trial balance for an explicit trial balance request or when the user also wants opening or closing balances.\n' +
   '- ' + SQL_RESULT_EXPLANATION + '\n' +
   '- Quote accounting totals only from the report’s aggregate fields (periodTotals, totals, saldo*, turnover*), for the same scope and filters. Include the organization, period and currency when relevant. If the report lacks the requested aggregate, query the period total with the same filters (groupBy=NONE for a journal); if unavailable, say so. Never add, subtract or estimate amounts in prose.\n' +
   '- Prefer the tool’s calculated fields when available. For operating performance use operatingSummary, never the gross turnover of the account. For cash coverage use coverage.status as the yes/no answer and differenceNcu as the size and direction of the gap. For journal rankings use topDebit and topCredit and keep the returned order.\n' +

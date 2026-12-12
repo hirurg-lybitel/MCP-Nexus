@@ -74,6 +74,7 @@ export class AgentToolProjector implements IAgentToolProjector {
         correspondenceRowsShownInTable: Array.isArray(rows) ? rows.length : 0,
       });
     }
+    case 'get_account_turnovers':
     case 'get_trial_balance': {
       const accounts = Array.isArray(payload.accounts) ? payload.accounts : [];
       if (accounts.length <= 20) return fullPayload;

@@ -8,6 +8,14 @@ export function reportReceipt(name: string, raw: string, locale: Locale): string
   const money = (s: string) => format.format(s as `${number}`);
   const valid = (...values: unknown[]) => values.every(v => typeof v === 'string' && /^-?\d+(?:\.\d+)?$/.test(v));
   const tr = (key: string, vars: Record<string, string | number>) => translate(locale, 'chat.' + key, vars);
+  if (name === 'get_account_turnovers' && Array.isArray(r.accounts) && r.accounts.length === r.rowCount) {
+    if (!r.companyName || !r.dateBegin || !r.dateEnd || !valid(r.totals?.debit, r.totals?.credit)) return;
+    const scope = r.accountAliases?.length ? ' · ' + r.accountAliases.join(', ') : '';
+    return tr('turnoverReceipt', {
+      company: r.companyName, scope, begin: r.dateBegin, end: r.dateEnd,
+      debit: money(r.totals.debit), credit: money(r.totals.credit),
+    });
+  }
   if (name === 'get_trial_balance' && r.totals && Array.isArray(r.accounts) && r.accounts.length === r.rowCount) {
     const t = r.totals;
     if (!r.source || !valid(t.begin_debit,t.begin_credit,t.debit,t.credit,t.end_debit,t.end_credit)) return;

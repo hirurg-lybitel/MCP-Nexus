@@ -591,7 +591,7 @@ export default function GPTAssistant({ active }: { active: boolean }) {
             balanceScopes.capture(name, result);
             comparison?.capture(name, result);
             if ((name === 'get_trial_balance' && /осв|оборотно.сальдов|trial balance/iu.test(userMessage.content)) ||
-                name === 'compare_cash_coverage' || name === 'get_account_analysis') {
+                name === 'get_account_turnovers' || name === 'compare_cash_coverage' || name === 'get_account_analysis') {
               const receipt = reportReceipt(name, result, locale);
               if (receipt) {
                 receipts.add(receipt);
@@ -613,7 +613,7 @@ export default function GPTAssistant({ active }: { active: boolean }) {
             signal.throwIfAborted();
             turnUsage.recordToolCall(name);
 
-            if (/^(?:get_(?:balance|analytics_balance|journal_order|account_analysis|trial_balance)|summarize_balances|compare_cash_coverage)$/.test(name)) collectReportAmounts(result, reportAmounts);
+            if (/^(?:get_(?:balance|analytics_balance|journal_order|account_analysis|account_turnovers|trial_balance)|summarize_balances|compare_cash_coverage)$/.test(name)) collectReportAmounts(result, reportAmounts);
             const plan = parseQueryPlanFromToolResult(name, result);
             const table = sqlPresentation ? null : parseTableFromToolResult(name, result);
             if (name === 'get_journal_order') {

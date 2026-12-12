@@ -124,6 +124,7 @@ describe('mcp-server protocol smoke', () => {
         'get_account_analysis',
         'get_account_card',
         'get_account_saldo',
+        'get_account_turnovers',
         'get_analytics_balance',
         'get_balance',
         'get_chart_of_accounts',

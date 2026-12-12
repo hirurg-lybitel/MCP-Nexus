@@ -85,6 +85,10 @@ const ACCOUNTING_ROW_SOURCES: Record<string, RowSource> = {
   compare_analytics_turnovers: { keys: ['rows'], title: r => ['Изменение по статьям затрат', r.companyName,
     Array.isArray(r.accountLabels) ? r.accountLabels.join(', ') : '', asRecord(r.baseline)?.dateBegin, asRecord(r.comparison)?.dateEnd].filter(Boolean).join(' · ') },
   get_overdue_snapshot: { keys: ['rows'], title: r => 'Регистр просроченной дебиторской задолженности на ' + r.snapshotDate },
+  get_account_turnovers: {
+    keys: ['accounts'],
+    title: r => `Обороты по счетам ${r.dateBegin} – ${r.dateEnd}`,
+  },
   get_trial_balance: {
     keys: ['accounts'],
     title: (r) => {
@@ -169,7 +173,7 @@ const ACCOUNTING_ROW_SOURCES: Record<string, RowSource> = {
 
 function trialBalanceColumns(toolName: string, allKeys: string[]) {
   const amounts = ['BEGIN_DEBIT', 'BEGIN_CREDIT', 'DEBIT', 'CREDIT', 'END_DEBIT', 'END_CREDIT'];
-  if (toolName === 'get_trial_balance') {
+  if (toolName === 'get_trial_balance' || toolName === 'get_account_turnovers') {
     return ['ACCOUNT_ALIAS', 'ACCOUNT_NAME', ...amounts].filter(key => allKeys.includes(key));
   }
   if (toolName === 'run_report_config' && allKeys.includes('NCU_BEGIN_DEBIT')) {
@@ -229,6 +233,7 @@ export function isAccountingTableTool(toolName: string): boolean {
 type AccountingView = 'main' | 'correspondence' | 'topDebit' | 'topCredit' | 'financial' | 'coverage' | 'aggregates' | 'priority' | 'settlements' | 'comparison' | 'transfers' | 'payments';
 
 const reportViews: Record<string, AccountingView[]> = {
+  get_account_turnovers: ['aggregates', 'main'],
   get_trial_balance: ['transfers','aggregates','main'],
   get_account_analysis: ['settlements','aggregates','financial','main'],
   get_journal_order: ['settlements','aggregates','main','correspondence'],
@@ -398,9 +403,10 @@ function reportAggregates(toolName: string, record: Record<string, unknown>): Re
     const accounts = (pickRowArray(record, ['rows']) ?? []).map(row => row.accountAlias).join(', ');
     return [{ accountAlias: accounts, dateEnd: record.dateEnd, totalNcu: record.totalNcu }];
   }
-  if (toolName === 'get_trial_balance') {
+  if (toolName === 'get_trial_balance' || toolName === 'get_account_turnovers') {
     const branches = pickRowArray(record, ['turnoverByBranch']);
     if (branches?.length) return branches;
+    if (toolName === 'get_account_turnovers') return [];
     const totals = asRecord(record.totals);
     return totals ? [totals] : [];
   }

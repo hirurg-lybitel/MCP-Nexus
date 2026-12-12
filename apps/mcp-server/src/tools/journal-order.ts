@@ -211,7 +211,7 @@ export function registerJournalOrderTool(server: McpServer): void {
       title: 'Journal-order (журнал-ордер)',
       description:
         'Journal-order view for one account and period: rows grouped by date/month with turnover and correspondence breakdown. ' +
-        'For customer sales vs payments use groupBy=MONTH. Read each row.customerSettlements.salesNcu and paymentsNcu from the full active chart branches. Use for an explicitly requested journal/order or correspondence breakdown. For a comparison of account turnovers use get_trial_balance. For revenue, taxes, costs and financial result use get_account_analysis. ' +
+        'For customer sales vs payments use groupBy=MONTH. Read each row.customerSettlements.salesNcu and paymentsNcu from the full active chart branches. Use for an explicitly requested journal/order or correspondence breakdown. For a comparison of account turnovers use get_account_turnovers. For revenue, taxes, costs and financial result use get_account_analysis. ' +
         'Use groupBy=MONTH for monthly rows. For any grouping, periodTotals gives exact debit, credit and net debit for the full selected period. Use topDebit/topCredit for leading counterparts. ' +
         'Resolve accountKey via find_account. Omit companyKey when unnamed; when named, use find_counterparty — never invent. ' +
         'Do not rebuild with run_sql.',

@@ -1,9 +1,23 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { simpleCoverageDate, reportRequirements } from './report-intent';
-import { accountingReportViews } from './parse-accounting-table';
+import { accountingReportViews, parseAccountingToolTable } from './parse-accounting-table';
 import { documentCostSummary } from './document-cost-summary';
 import { reportReceipt } from './report-receipt';
+
+test('turnover uses the exact report totals and shows only movement columns', () => {
+  const report = {
+    companyName: 'Example', dateBegin: '2024-02-01', dateEnd: '2024-02-29',
+    accountAliases: ['03'], rowCount: 1, totals: { debit: '123.4567', credit: '87.0001' },
+    accounts: [{ ACCOUNT_ID: 501, ACCOUNT_NAME: 'Example', ACCOUNT_ALIAS: '03', DEBIT: '123.4567', CREDIT: '87.0001' }],
+  };
+  const table = parseAccountingToolTable('get_account_turnovers', report);
+  assert.deepEqual(table?.columns.map(column => column.key), ['ACCOUNT_ALIAS', 'ACCOUNT_NAME', 'DEBIT', 'CREDIT']);
+  const receipt = reportReceipt('get_account_turnovers', JSON.stringify(report), 'en');
+  assert.match(receipt!, /Example · 03 · 2024-02-01 – 2024-02-29/);
+  assert.match(receipt!, /Debit 123\.4567, credit 87\.0001/);
+  assert.equal(reportReceipt('get_account_turnovers', JSON.stringify({ ...report, totals: {} }), 'en'), undefined);
+});
 
 test('direct coverage requires an unambiguous date, default scope and a single request', () => {
   const q = 'Хватает ли денег на расчётных счетах на 31.12.2025, чтобы закрыть все текущие долги поставщикам и по налогам/расчётам с бюджетом?';
