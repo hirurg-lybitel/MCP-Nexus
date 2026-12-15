@@ -250,6 +250,16 @@ MCP endpoint: `http://127.0.0.1:4005/mcp`
 
 Ключ модели берётся из переменной окружения OPENAI_API_KEY веб-сервера. Для подключения к MCP введите ключ доступа MCP в настройках и нажмите **Verify and save**. При входе через LAN-шлюз используется действующая сессия.
 
+### Ошибки модели
+
+Веб-контейнер сохраняет журнал в `/app/logs/model-errors.jsonl` на томе `model-error-logs`. Файл появляется при первой ошибке и сохраняется при пересоздании контейнера. В каталоге с проектом выполните команду для просмотра последних 20 событий.
+
+```powershell
+docker compose -f docker-compose.stack.yaml exec web tail -n 20 /app/logs/model-errors.jsonl
+```
+
+По умолчанию журнал занимает до 5 МиБ. При заполнении сервер удаляет самые старые строки. Лимит задаёт `MODEL_ERROR_LOG_MAX_BYTES` в байтах. Если меняете `MODEL_ERROR_LOG_DIR`, подключите том к новому пути и дайте пользователю контейнера UID 1001 право записи. После изменения настроек пересоздайте `web`. [Поля журнала и причины ошибок](../apps/web/README.md#журнал-ошибок-модели).
+
 ---
 
 ## 7. Типичные проблемы
@@ -260,6 +270,7 @@ MCP endpoint: `http://127.0.0.1:4005/mcp`
 | `worker unreachable` / timeout | Gedemin запущен на хосте; `http://127.0.0.1:9080/test` отвечает; в compose есть `extra_hosts: host.docker.internal:host-gateway` |
 | `loginOk: false` | пользователь `mcp_worker`, не пустой Admin; STARTUSER / create-user |
 | UI: `OpenAI is not configured on the server` | в `.env` задан `OPENAI_API_KEY`, контейнер web пересоздан: `docker compose ... up -d --force-recreate web` |
+| Чат сообщает «Модель недоступна» | В `model-errors.jsonl` найдите событие по времени UTC. Сверьте `reason`, `upstreamStatus` и `code` для обеих попыток с одним `requestId`. |
 | UI: MCP key required | в Settings введён тот же `MCP_API_KEY`, что в `.env` |
 | Долгая первая сборка | нормально: build образов `mcp-server` и `web` с native FB-клиентом |
 

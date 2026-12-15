@@ -107,6 +107,10 @@ Set `MCP_API_KEY` to a long random secret before deploying. On the hosted server
 
 The chat reads `OPENAI_API_KEY` from the web server environment. Users authenticate through MCP.
 
+The web server records model failures in `logs/model-errors.jsonl` relative to its working directory. With `pnpm --filter web` this is `apps/web/logs/model-errors.jsonl`. Set `MODEL_ERROR_LOG_DIR` to change the directory and `MODEL_ERROR_LOG_MAX_BYTES` to change the 5 MiB limit (5,242,880 bytes). The server removes the oldest complete records before a write would exceed the limit. Compose persists the default directory in a named volume.
+
+Each failed attempt includes UTC time, duration, request ID, model and failure category. Provider failures also include available HTTP status and recognized error codes. The journal excludes chat content, credentials and successful calls. See the [operator guide and rotation rules](apps/web/README.md#журнал-ошибок-модели).
+
 The `.env` file is in `.gitignore`. The v2 server checks that the database connection settings are present at startup. `NODE_FB_DB` is a path or alias on the Firebird host.
 
 ### Firebird native driver (Windows / local dev)

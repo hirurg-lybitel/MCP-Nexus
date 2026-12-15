@@ -10,3 +10,5 @@ node_modules
 **/.turbo
 **/dist
 **/*.tsbuildinfo
+**/logs
+**/model-errors.jsonl*

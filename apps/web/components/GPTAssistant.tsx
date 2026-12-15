@@ -41,6 +41,7 @@ import { accountingReportViews } from '@/lib/chat/parse-accounting-table';
 import { JOURNAL_TOTALS_INSTRUCTION, JOURNAL_TOTALS_MARKER, collectReportAmounts, journalPeriodSummary, renderJournalTotals } from '@/lib/chat/journal-period-summary';
 import { buildSystemPrompt, SQL_RESULT_EXPLANATION } from '@/lib/chat/system-prompt';
 import { TurnUsageAccumulator } from '@/lib/chat/turn-usage';
+import { usableModelChoice } from '@/lib/chat/model-choice';
 import { projectToolResultForModel } from '@/lib/agent/agent-tool-projector';
 import { reportRequirements, simpleCoverageDate } from '@/lib/chat/report-intent';
 import { documentCostSummary } from '@/lib/chat/document-cost-summary';
@@ -444,7 +445,7 @@ export default function GPTAssistant({ active }: { active: boolean }) {
       const wantsRankedJournal = /крупн|наибольш|лидир|топ|largest|leading|top\b/iu.test(userMessage.content);
       let toolFailed = false;
 
-      async function fetchChoice(finalOnly = false, requiredTool?: string) {
+      async function fetchChoice(requestId: string, attempt: 1 | 2, finalOnly: boolean, requiredTool?: string) {
         const messages = [...conversation];
         if (comparison) messages.push({ role: 'system', content: comparison.instruction });
         for (const rule of requiredReports) messages.push({ role: 'system', content: rule.instruction });
@@ -464,6 +465,8 @@ export default function GPTAssistant({ active }: { active: boolean }) {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
+            'X-Nexus-Request-Id': requestId,
+            'X-Nexus-Attempt': String(attempt),
             ...(mcpAuthRequired && mcpKeyVerified ? { Authorization: 'Bearer ' + mcpKey } : {}),
           },
           body: JSON.stringify(request),
@@ -483,20 +486,20 @@ export default function GPTAssistant({ active }: { active: boolean }) {
         signal.throwIfAborted();
         turnUsage.recordApiUsage(data.usage, GPT_MODEL_GENERAL.model);
         const choice = data.choices?.[0];
-        if (!choice?.message || (!choice.message.tool_calls?.length && !choice.message.content?.trim() &&
-            choice.finish_reason !== 'content_filter')) throw new ChatRequestError('chat.modelUnavailable');
+        if (!usableModelChoice(choice)) throw new ChatRequestError('chat.modelUnavailable');
         return choice;
       }
 
       async function requestChoice(finalOnly = false, requiredTool?: string) {
+        const requestId = crypto.randomUUID?.() ?? '';
         try {
-          return await fetchChoice(finalOnly, requiredTool);
+          return await fetchChoice(requestId, 1, finalOnly, requiredTool);
         } catch (error) {
           signal.throwIfAborted();
           if (!(error instanceof TypeError || error instanceof SyntaxError ||
               (error instanceof ChatRequestError && error.translationKey === 'chat.modelUnavailable'))) throw error;
           // Repeat only this model request. Completed accounting calls remain in the conversation.
-          return fetchChoice(finalOnly, requiredTool);
+          return fetchChoice(requestId, 2, finalOnly, requiredTool);
         }
       }
 

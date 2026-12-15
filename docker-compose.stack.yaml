@@ -46,6 +46,8 @@ services:
       WEB_EMBEDDED_MCP: "0"
       MCP_UPSTREAM_URL: http://mcp-server:4005/mcp
       MCP_PORT: "4005"
+    volumes:
+      - model-error-logs:/app/logs
     depends_on:
       - mcp-server
     networks:
@@ -54,3 +56,6 @@ services:
 networks:
   mcp_net:
     driver: bridge
+
+volumes:
+  model-error-logs:

@@ -57,7 +57,8 @@ RUN apt-get update \
 
 WORKDIR /app
 RUN addgroup --system --gid 1001 nodejs && \
-    adduser --system --uid 1001 nextjs
+    adduser --system --uid 1001 nextjs && \
+    install -d -m 0700 -o nextjs -g nodejs /app/logs
 
 COPY --from=builder --chown=nextjs:nodejs /app/out/public ./public
 COPY --from=builder --chown=nextjs:nodejs /app/out/dist ./dist
